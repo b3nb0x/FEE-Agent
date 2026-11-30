@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import agent, analysen, db
+from .. import agent, analysen, datenschutz, db
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from .gemeinsam import fall_ordner, nutzer, originale, require_admin
@@ -89,22 +89,28 @@ class Anfrage(BaseModel):
     email: str = Field("", max_length=200)
     telefon: str = Field("", max_length=50)
     anliegen: str = Field(max_length=3000)
+    hinweis_id: int  # angezeigte Fassung des Datenschutzhinweises
 
 
 _anfragen: dict = {}  # ip -> Zeitpunkte der letzten Stunde
 
 
-_anfragen_lock = threading.Lock()
-
-
 def _anfrage_erlaubt(ip: str) -> bool:
-    """Öffentliches Formular: höchstens 5 Anfragen pro Stunde und Gerät."""
-    with _anfragen_lock:
-        jetzt = time.time()
-        zeiten = [t for t in _anfragen.get(ip, []) if t > jetzt - 3600]
-        erlaubt = len(zeiten) < 5
-        _anfragen[ip] = zeiten + [jetzt] if erlaubt else zeiten
-        return erlaubt
+    """Öffentliches Formular: höchstens 5 Anfragen pro Stunde und Gerät.
+
+    Entfernt dabei auch abgelaufene Einträge anderer Geräte.
+    Der Aufrufer hält datenschutz.sperre.
+    """
+    jetzt = time.time()
+    for geraet, alle in list(_anfragen.items()):
+        if zeiten := [t for t in alle if t > jetzt - 3600]:
+            _anfragen[geraet] = zeiten
+        else:
+            del _anfragen[geraet]
+    if len(_anfragen.get(ip, [])) >= 5:
+        return False
+    _anfragen.setdefault(ip, []).append(jetzt)
+    return True
 
 
 @router.post("/api/anfrage")
@@ -113,15 +119,24 @@ def mandatsanfrage(a: Anfrage, request: Request):
     ein Mandat 'anfrage-<ts>' an und speichert das Anliegen als Notiz."""
     if not a.name.strip() or not a.anliegen.strip():
         raise HTTPException(400, "Name und Anliegen erforderlich (max. 3000 Zeichen)")
-    if not _anfrage_erlaubt(request.client.host if request.client else "?"):
-        raise HTTPException(429, "Zu viele Anfragen, bitte später erneut versuchen")
-    slug = f"anfrage-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
-    p = agent.create_mandate(slug, a.name.strip()[:100])
-    db.meta_set(slug, anzeigename=a.name.strip()[:100], status="neu")
-    fee_memory.add(p, "notiz",
-                   f"Mandatsanfrage ({a.email[:200]} / {a.telefon[:50]}): {a.anliegen.strip()}",
-                   quelle="webformular")
-    db.audit("anfrage", "mandatsanfrage", slug, a.name)
+    with datenschutz.sperre:  # Freigabe und Abschalten dürfen nicht dazwischenkommen
+        aktiv = db.datenschutz_aktiv()
+        if not aktiv:
+            raise HTTPException(403, datenschutz.AUS)
+        if a.hinweis_id != aktiv["id"]:
+            raise HTTPException(409, "Der Datenschutzhinweis wurde geändert. Bitte lies die "
+                                     "neue Fassung und sende die Anfrage dann noch einmal.")
+        if not _anfrage_erlaubt(request.client.host if request.client else "?"):
+            raise HTTPException(429, "Zu viele Anfragen, bitte später erneut versuchen")
+        slug = f"anfrage-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+        p = agent.create_mandate(slug, a.name.strip()[:100])
+        db.meta_set(slug, anzeigename=a.name.strip()[:100], status="neu")
+        db.datenschutz_zuordnen(slug, aktiv["id"])
+        fee_memory.add(p, "notiz",
+                       f"Mandatsanfrage ({a.email[:200]} / {a.telefon[:50]}): {a.anliegen.strip()}",
+                       quelle="webformular")
+        # Bewusst ohne den Namen aus der Anfrage
+        db.audit("anfrage", "mandatsanfrage", slug, f"Datenschutzhinweis #{aktiv['id']}")
     return {"ok": True, "slug": slug}
 
 

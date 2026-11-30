@@ -46,6 +46,14 @@ def client(test_env):
     return test_env
 
 
+def hinweis_freigeben(text="Erfundener Datenschutzhinweis"):
+    """Anfrageformular einschalten; liefert die hinweis_id."""
+    import feeagent.db as db
+    fid = db.datenschutz_neu(text, "test")
+    assert db.datenschutz_freigeben(fid, "test")
+    return fid
+
+
 KANZLEI = {"name": "Kanzlei Müller & Söhne", "strasse": "Testweg 1", "plz": "12345",
            "ort": "Musterstadt", "ansprechpartner": "Erika Muster",
            "telefon": "+49 30 1234567", "email": "kanzlei@example.com",

@@ -570,6 +570,73 @@ def suche(begriff: str) -> list:
                 FROM mandate_meta""") if gesucht in (r[2] or "").casefold()]
 
 
+# ------------------------------------------------------------------ Datenschutzhinweis
+
+_FASSUNG = ("id", "text", "erstellt_von", "erstellt_am", "freigegeben_von",
+            "freigegeben_am", "deaktiviert_am")
+_FREIGEGEBEN = "freigegeben_am<>'' AND deaktiviert_am=''"
+
+
+def _fassungen(wo: str, *werte) -> list:
+    with conn() as c:
+        return [dict(zip(_FASSUNG, r)) for r in c.execute(
+            f"SELECT {', '.join(_FASSUNG)} FROM datenschutz_fassungen WHERE {wo} "
+            "ORDER BY id DESC", werte)]
+
+
+def datenschutz_fassungen() -> list:
+    return _fassungen("1")
+
+
+def datenschutz_fassung(fid: int) -> dict | None:
+    return next(iter(_fassungen("id=?", fid)), None)
+
+
+def datenschutz_aktiv() -> dict | None:
+    return next(iter(_fassungen(_FREIGEGEBEN)), None)
+
+
+def datenschutz_neu(text: str, nutzer: str) -> int:
+    with conn() as c:
+        return c.execute("INSERT INTO datenschutz_fassungen(text,erstellt_von,erstellt_am) "
+                         "VALUES(?,?,?)",
+                         (text, nutzer, time.strftime("%Y-%m-%d %H:%M:%S"))).lastrowid
+
+
+def datenschutz_freigeben(fid: int, nutzer: str) -> bool:
+    """Fassung freigeben und die bisherige ablösen. False = war schon freigegeben."""
+    jetzt = time.strftime("%Y-%m-%d %H:%M:%S")
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if not c.execute("SELECT 1 FROM datenschutz_fassungen WHERE id=? AND freigegeben_am=''",
+                         (fid,)).fetchone():
+            return False
+        c.execute(f"UPDATE datenschutz_fassungen SET deaktiviert_am=? WHERE {_FREIGEGEBEN}",
+                  (jetzt,))
+        c.execute("UPDATE datenschutz_fassungen SET freigegeben_von=?, freigegeben_am=? "
+                  "WHERE id=?", (nutzer, jetzt, fid))
+        # Vergleichsstand: Die Verwaltung warnt, wenn sich Kanzleidaten danach ändern
+        # (nur die Felder der Vorlage, keine Bank- und Steuerdaten)
+        r = c.execute("SELECT value FROM settings WHERE key='kanzlei'").fetchone()
+        stand = json.loads(r[0]) if r else {}
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('datenschutz_kanzlei',?)",
+                  (json.dumps({f: stand.get(f, "") for f in
+                               ("name", "strasse", "plz", "ort", "telefon", "email")}),))
+    return True
+
+
+def datenschutz_zuordnen(mandate: str, fid: int) -> None:
+    """Beim Fall merken, welcher Hinweis bei der Online-Anfrage galt."""
+    with conn() as c:
+        c.execute("UPDATE mandate_meta SET datenschutz_id=? WHERE mandate=?", (fid, mandate))
+
+
+def datenschutz_deaktivieren() -> None:
+    with conn() as c:
+        c.execute(f"UPDATE datenschutz_fassungen SET deaktiviert_am=? WHERE {_FREIGEGEBEN}",
+                  (time.strftime("%Y-%m-%d %H:%M:%S"),))
+
+
 # ------------------------------------------------------------------ KI-Analysen
 
 _AKTIV = "status IN ('wartet','laeuft')"

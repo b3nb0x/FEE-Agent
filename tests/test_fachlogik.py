@@ -260,7 +260,8 @@ def test_kollision_und_vorfrist_und_suche_export(client, tmp_path):
 
 def test_audit_anfrage_xrechnung(client, test_env):
     # Mandatsanfrage ohne Login (öffentlich, aber LAN-only)
-    r = test_env.post("/api/anfrage", json={"name": "Neu Mandant",
+    from conftest import hinweis_freigeben
+    r = test_env.post("/api/anfrage", json={"hinweis_id": hinweis_freigeben(), "name": "Neu Mandant",
                         "email": "a@b.de", "anliegen": "Unfallschaden prüfen"})
     assert r.status_code == 200 and r.json()["slug"].startswith("anfrage-")
     # Audit dazu geschrieben

@@ -68,7 +68,7 @@ Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (d
 
 - **Fälle:** nach Rechtsgebiet gruppiert, filterbar, mit Status, Zahlen und nächster Frist
 - **Fall:** Übersicht (Akte, Kontakte, Notizen, Portal), Dokumente, Fristen, KI-Analyse,
-  Schriftverkehr, Abrechnung, Protokoll. Jede Seite hat eine eigene Adresse.
+  Schriftverkehr, Abrechnung, Protokoll (nur Admin). Jede Seite hat eine eigene Adresse.
 - **KI-Analyse:** läuft im Hintergrund, zeigt jeden Schritt, wird beim Fall gespeichert und
   lässt sich abbrechen. Bereits gesendete Daten lassen sich dabei nicht zurückholen. Nach
   einem Neustart gelten laufende Analysen als abgebrochen.
@@ -77,7 +77,7 @@ Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (d
 - **Archiv, Verwaltung** (nur Admin): Wiederherstellen und Löschen, KI-Modell, Kanzleidaten,
   Nutzer, Sicherung, Protokoll
 - **Mandatsanfrage:** öffentliches Formular unter `/anfrage`, erreichbar nur aus erlaubten Netzen.
-  Vor dem Einsatz eine Datenschutzerklärung ergänzen.
+  Aus, bis ein Admin einen Datenschutzhinweis freigibt (siehe unten).
 
 Aufbau: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) · Anforderungen und Nachweise:
 [docs/ANFORDERUNGEN.md](docs/ANFORDERUNGEN.md)
@@ -167,6 +167,26 @@ Apache License 2.0 (siehe `LICENSE`)
   Kanzleidaten, nie Zugangsdaten.
 - **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
   Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
+
+## Datenschutzhinweis für Online-Anfragen
+
+**⚠️ Nach dem Update ist `/anfrage` aus, auch in bestehenden Installationen**, bis ein
+Admin einen Hinweis freigibt. Vorhandene Anfragen bleiben unverändert.
+
+1. „Verwaltung" → „Datenschutzhinweis": Die Vorlage übernimmt nur Name, Anschrift,
+   Telefon und E-Mail aus den Kanzleidaten. Alles andere sind Platzhalter in `[[ ]]`.
+2. Text ergänzen und **rechtlich prüfen lassen**. FEE-Agent prüft ihn nicht rechtlich.
+3. Als Entwurf speichern und freigeben. Das geht erst ohne Platzhalter.
+
+Fassungen ändern sich nie. Eine neue Freigabe löst die alte ab, eine frühere lässt sich nur
+als neuer Entwurf wieder verwenden. Bei jeder Anfrage wird die Nummer der gültigen Fassung
+gespeichert. Ändern sich später Kanzleidaten, warnt die Verwaltung, der Text bleibt aber
+gleich. Der Hinweis gilt nur für dieses Formular.
+
+**⚠️ Zurück zu einer älteren Version: Das Formular ist dann wieder offen, OHNE den
+Hinweis.** Vorher den Zugriff auf `/anfrage` und `/api/anfrage` sperren, z. B. am Proxy. Nach dem
+Wiederherstellen einer Sicherung gilt der Stand aus der Sicherung: Bitte prüfen, ob die
+richtige Fassung aktiv ist.
 
 ## Fälle archivieren und löschen
 

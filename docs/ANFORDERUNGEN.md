@@ -18,6 +18,9 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | F7 | Kontakte mit Kollisionsprüfung (Mandant/Gegner, beide Richtungen) | test_regression |
 | F8 | Vorhandene Fälle werden nie überschrieben | test_regression |
 | F9 | Mandatsanfrage über eigenes Formular, begrenzt auf 64 KB und 5 pro Stunde und Gerät | test_runde2, test_sicherheit, Browser |
+| F10 | Anfrageformular aus, bis ein Admin einen Datenschutzhinweis freigibt und die rechtliche Prüfung bestätigt. Platzhalter verhindern die Freigabe | test_datenschutz |
+| F11 | Hinweis vollständig vor dem Absenden zeigen, ohne Einwilligungshaken; bei neuer Fassung Eingaben behalten; gültige Fassung bei der Anfrage speichern, keinen Namen ins Protokoll | test_datenschutz |
+| F12 | Fassungen sind unveränderlich, höchstens eine ist aktiv, auch bei gleichzeitigen Freigaben | test_datenschutz |
 
 ## Fristen und Termine
 | Nr. | Anforderung | Nachweis |
@@ -55,6 +58,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 ## Sicherheit und Betrieb
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
+| S0 | Alle Nutzer sehen alle Fälle. Nur Admins löschen Zeiten, geben sie frei und lesen das Protokoll (auch je Fall) | test_datenschutz, test_runde2 |
 | S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; Entzug wirkt sofort und löscht die Sitzungen | test_api, test_regression, test_sicherheit |
 | S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
 | S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen für die tatsächlich empfangenen Bytes (Anmeldung und Anfrage: 64 KB); nur erlaubte Netze | test_runde2, test_regression, test_sicherheit |

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, schutz
 from .api import (
     abrechnung,
+    datenschutz,
     dokumente,
     einstellungen,
     faelle,
@@ -33,7 +34,7 @@ app.middleware("http")(schutz.guard)
 app.middleware("http")(schutz.sicherheits_header)
 
 for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
-              schriftverkehr, portal, verwaltung):
+              schriftverkehr, portal, verwaltung, datenschutz):
     app.include_router(modul.router)
 
 

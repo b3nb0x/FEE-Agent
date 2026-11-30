@@ -16,12 +16,13 @@ const BEREICHE = {
   ki: ['KI-Analyse', ki],
   schriftverkehr: ['Schriftverkehr', schriftverkehr],
   abrechnung: ['Abrechnung', abrechnung],
-  protokoll: ['Protokoll', protokoll],
+  protokoll: ['Protokoll', protokoll, true],  // nur Admin
 };
 
 export default async function fall(ctx) {
   const slug = ctx.teile[0] || '';
-  const name = Object.hasOwn(BEREICHE, ctx.teile[1]) ? ctx.teile[1] : 'uebersicht';
+  const bereiche = Object.entries(BEREICHE).filter(([, [, , nurAdmin]]) => !nurAdmin || istAdmin());
+  const name = bereiche.some(([k]) => k === ctx.teile[1]) ? ctx.teile[1] : 'uebersicht';
   let meta;
   try { meta = await ctx.lesen(pfad('mandates', slug, 'meta')); }
   catch (e) {
@@ -47,7 +48,7 @@ export default async function fall(ctx) {
     h('div', { class: 'leise' }, [slug, meta.rechtsgebiet, meta.aktenzeichen && `Az. ${meta.aktenzeichen}`]
       .filter(Boolean).join(' · ')),
     stammdaten,
-    h('nav', { class: 'reiter', 'aria-label': 'Bereiche des Falls' }, Object.entries(BEREICHE).map(([k, [text]]) =>
+    h('nav', { class: 'reiter', 'aria-label': 'Bereiche des Falls' }, bereiche.map(([k, [text]]) =>
       h('a', { href: `#/fall/${encodeURIComponent(slug)}/${k}`, 'aria-current': k === name && 'page' }, text))),
     inhalt);
 }

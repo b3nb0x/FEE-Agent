@@ -43,7 +43,8 @@ def zeit_neu(slug: str, z: Zeit):
 
 
 @router.delete("/api/mandates/{slug}/zeiten/{zid}")
-def zeit_weg(slug: str, zid: int):
+def zeit_weg(slug: str, zid: int, request: Request):
+    require_admin(request)
     db.zeit_del(zid, slug)
     return {"ok": True}
 
@@ -51,6 +52,7 @@ def zeit_weg(slug: str, zid: int):
 @router.post("/api/mandates/{slug}/zeiten/abrechnen")
 def zeiten_abrechnen(slug: str, request: Request):
     """Alle offenen Zeiten als abgerechnet markieren (Rechnungsvorbereitung)."""
+    require_admin(request)
     n = db.zeiten_abrechnen(slug)
     db.audit(nutzer(request), "zeiten-abrechnen", slug, str(n))
     return {"ok": True, "abgerechnet": n, "summe": db.zeiten_summe(slug)}

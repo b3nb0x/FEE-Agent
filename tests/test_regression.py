@@ -242,7 +242,10 @@ def test_reservierte_pfade(client, slug):
 
 
 def test_zwei_anfragen_gleichzeitig(client):
-    a, b = (client.post("/api/anfrage", json={"name": n, "anliegen": "x"}).json()["slug"]
+    from conftest import hinweis_freigeben
+    fid = hinweis_freigeben()
+    a, b = (client.post("/api/anfrage",
+                        json={"name": n, "anliegen": "x", "hinweis_id": fid}).json()["slug"]
             for n in ("A", "B"))
     assert a != b
 

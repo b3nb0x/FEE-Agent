@@ -55,6 +55,24 @@ CREATE TABLE IF NOT EXISTS analysen(
     frage TEXT NOT NULL, modell TEXT NOT NULL, status TEXT NOT NULL,
     phasen TEXT DEFAULT '[]', ergebnis TEXT DEFAULT '', fehler TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS idx_analysen_mandate ON analysen(mandate);
+CREATE TABLE IF NOT EXISTS datenschutz_fassungen(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    text TEXT NOT NULL, erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,
+    freigegeben_von TEXT NOT NULL DEFAULT '', freigegeben_am TEXT NOT NULL DEFAULT '',
+    deaktiviert_am TEXT NOT NULL DEFAULT '');
+-- Höchstens eine aktive Fassung: Alle aktiven hätten denselben Wert ''
+CREATE UNIQUE INDEX IF NOT EXISTS idx_datenschutz_aktiv ON datenschutz_fassungen(deaktiviert_am)
+    WHERE freigegeben_am<>'' AND deaktiviert_am='';
+-- Fassungen bleiben unverändert. Freigabe und Abschalten lassen sich je einmal eintragen.
+CREATE TRIGGER IF NOT EXISTS datenschutz_unveraenderlich BEFORE UPDATE ON datenschutz_fassungen
+    WHEN NEW.id<>OLD.id OR NEW.text<>OLD.text OR NEW.erstellt_von<>OLD.erstellt_von
+      OR NEW.erstellt_am<>OLD.erstellt_am
+      OR (OLD.freigegeben_am<>'' AND (NEW.freigegeben_am<>OLD.freigegeben_am
+                                      OR NEW.freigegeben_von<>OLD.freigegeben_von))
+      OR (OLD.deaktiviert_am<>'' AND NEW.deaktiviert_am<>OLD.deaktiviert_am)
+    BEGIN SELECT RAISE(ABORT, 'Fassungen sind unveränderlich'); END;
+CREATE TRIGGER IF NOT EXISTS datenschutz_nicht_loeschen BEFORE DELETE ON datenschutz_fassungen
+    BEGIN SELECT RAISE(ABORT, 'Fassungen sind unveränderlich'); END;
 """
 
 # Nachträglich hinzugekommene Spalten: (Tabelle, Spalte, Typ)
@@ -68,6 +86,7 @@ SPALTEN = [
     ("mandate_meta", "anzeigename", "TEXT DEFAULT ''"),
     ("mandate_meta", "rechtsgebiet", "TEXT DEFAULT ''"),
     ("mandate_meta", "status", "TEXT DEFAULT ''"),
+    ("mandate_meta", "datenschutz_id", "INTEGER"),  # Hinweis, der bei der Online-Anfrage galt
 ]
 
 

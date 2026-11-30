@@ -84,11 +84,12 @@ load_users = db.load_users  # kompatibilität für server.py
 
 def register(user: str, role: str) -> bool:
     """PC-Konto vorab registrieren (Admin-Funktion)."""
-    users = db.load_users()
     if not re.fullmatch(r"[\w.@-]+", user) or role not in ("admin", "nutzer"):
         return False
-    users.setdefault(user, {"role": role})
-    db.save_users(users)
+    with _lock:  # sonst käme ein gleichzeitig entfernter Nutzer zurück
+        users = db.load_users()
+        users.setdefault(user, {"role": role})
+        db.save_users(users)
     return True
 
 
@@ -97,11 +98,12 @@ def letzter_admin(user: str) -> bool:
 
 
 def set_role(user: str, role: str) -> bool:
-    users = db.load_users()
-    if user not in users or role not in ("admin", "nutzer"):
-        return False
-    users[user]["role"] = role
-    db.save_users(users)
+    with _lock:
+        users = db.load_users()
+        if user not in users or role not in ("admin", "nutzer"):
+            return False
+        users[user]["role"] = role
+        db.save_users(users)
     return True
 
 

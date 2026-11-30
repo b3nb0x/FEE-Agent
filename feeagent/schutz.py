@@ -29,7 +29,7 @@ LAN = netconfig.lan_info()
 
 
 # Kein Login nötig: GUI (zeigt selbst das Login-Overlay) und Login-Endpunkt
-OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage")
+OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info")
 OFFENE_PFADE = ("/portal/", "/static/")  # static enthält nur Programmcode
 
 

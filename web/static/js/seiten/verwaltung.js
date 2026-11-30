@@ -1,5 +1,6 @@
 // Einstellungen, Nutzer, Sicherung und Protokoll (nur Admin)
-import { bereich, dialog, feld, formular, frage, h, karte, knopf, melde, senden, tabelle, werte } from '../kern.js';
+import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden, tabelle,
+  werte } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
 
 const ANBIETER = [['', 'Vorlage wählen …'], ['http://localhost:1234/v1', 'LM Studio (dieser Rechner)'],
@@ -49,7 +50,7 @@ async function modell({ lesen }) {
       + 'echten Mandaten § 203 StGB, § 43e BRAO und den Datenschutz klären.'), form);
 }
 
-async function kanzlei({ lesen }) {
+async function kanzlei({ lesen }, gespeichert) {
   const k = await lesen('/api/kanzlei');
   return karte('Kanzlei und Rechnungen',
     h('p', { class: 'leise' }, 'Steuernummer oder USt-IdNr. ist Pflicht. Nur für deutsche Kanzleien und Empfänger. '
@@ -57,11 +58,86 @@ async function kanzlei({ lesen }) {
     formular({}, async d => {
       await senden('/api/kanzlei', { ...d, zahlungsziel: Number(d.zahlungsziel) }, 'PUT');
       melde('Kanzleidaten gespeichert');
+      await gespeichert();
     }, h('div', { class: 'zeile' }, KANZLEI.map(([n, t]) => feld(t, n, { value: k[n] })),
       feld('Zahlungsziel in Tagen', 'zahlungsziel', { type: 'number', min: 0, max: 365, value: k.zahlungsziel, required: true }),
       feld('Umsatzsteuer', 'steuer', { value: k.steuer, optionen: [['', 'Bitte wählen'],
         ['19', '19 % Umsatzsteuer'], ['klein', 'Kleinunternehmer (§ 19 UStG)']] })),
     h('button', { type: 'submit', class: 'haupt' }, 'Kanzleidaten speichern')));
+}
+
+const DATENSCHUTZ = '#datenschutz';  // Entwurfsschlüssel; „#" kommt in Kurznamen nicht vor
+
+async function datenschutz({ lesen }, setzeNeu) {
+  const hinweistext = text => h('pre', { tabindex: 0, role: 'region', 'aria-label': 'Datenschutzhinweis' }, text);
+  const { vorlage } = await lesen('/api/datenschutz');
+  let liste = async () => {};
+  const form = formular({}, async d => {
+    const { id } = await senden('/api/datenschutz', { text: d.text });
+    if (form.elements.text.value === d.text) entwuerfe.delete(DATENSCHUTZ);  // sonst wurde weitergeschrieben
+    melde(`Entwurf als Fassung ${id} gespeichert`);
+    await liste();
+  }, feld('Text bearbeiten', 'text', { art: 'textarea', rows: 18, maxlength: 50000, required: true,
+    value: entwuerfe.get(DATENSCHUTZ) ?? vorlage,
+    oninput: e => entwuerfe.set(DATENSCHUTZ, e.target.value) }),
+  h('div', { class: 'knoepfe' }, h('button', { type: 'submit' }, 'Als neuen Entwurf speichern'),
+    knopf('Vorlage laden', async () => uebernehmen((await lesen('/api/datenschutz')).vorlage))));
+
+  async function uebernehmen(text) {
+    if (entwuerfe.has(DATENSCHUTZ) && !await frage('Text ersetzen',
+      'Dein nicht gespeicherter Text geht verloren.', 'Ersetzen')) return;
+    entwuerfe.delete(DATENSCHUTZ);
+    form.elements.text.value = text;
+    form.elements.text.focus();
+  }
+
+  const fassungen = await bereich(async neu => {
+    liste = neu;
+    setzeNeu(neu);
+    const d = await lesen('/api/datenschutz');
+    const freigeben = async f => {
+      const r = await dialog(`Fassung ${f.id} freigeben`, [
+        h('div', { class: 'warnung' }, 'Das Anfrageformular wird damit eingeschaltet und zeigt diesen Text. '
+          + 'FEE-Agent prüft ihn nicht rechtlich.'),
+        hinweistext(f.text),
+        feld('Dieser Text wurde rechtlich geprüft.', 'geprueft', { type: 'checkbox', required: true })],
+      { ok: 'Freigeben' });
+      if (!r) return;
+      await senden('/api/datenschutz/freigeben', { id: f.id, geprueft: r.geprueft });
+      melde('Freigegeben. Das Anfrageformular ist eingeschaltet.');
+      await neu();
+    };
+    const stand = f => f.id === d.aktiv ? h('span', { class: 'gruen' }, `Aktiv seit ${datum(f.freigegeben_am)}`)
+      : f.freigegeben_am ? `${datum(f.freigegeben_am)} bis ${datum(f.deaktiviert_am)} aktiv`
+        : /\[\[|\]\]/.test(f.text) ? 'Entwurf, Platzhalter offen' : 'Entwurf';
+    return h('div', {},
+      h('p', { role: 'status' }, 'Anfrageformular: ', d.aktiv
+        ? h('span', { class: 'gruen' }, `eingeschaltet (Fassung ${d.aktiv})`)
+        : h('span', { class: 'rot' }, 'ausgeschaltet')),
+      d.geaendert.length > 0 && h('div', { class: 'warnung' }, '⚠️ Diese Kanzleidaten wurden nach der Freigabe '
+        + `geändert: ${d.geaendert.join(', ')}. Der freigegebene Text bleibt unverändert. Bitte prüfen, ob eine `
+        + 'neue Fassung nötig ist.'),
+      d.aktiv && h('p', {}, knopf('Anfrageformular ausschalten', async () => {
+        if (!await frage('Anfrageformular ausschalten', 'Neue Online-Anfragen sind dann nicht mehr möglich. '
+          + 'Zum Einschalten muss eine neue Fassung freigegeben werden.', 'Ausschalten')) return;
+        await senden('/api/datenschutz/deaktivieren');
+        melde('Anfrageformular ausgeschaltet');
+        await neu();
+      }, 'gefahr')),
+      tabelle(['Fassung', 'Erstellt', 'Stand', ''], d.fassungen.map(f => [
+        h('strong', {}, `Fassung ${f.id}`), `${datum(f.erstellt_am)}, ${f.erstellt_von}`,
+        [stand(f), f.freigegeben_von && `, freigegeben von ${f.freigegeben_von}`],
+        h('div', { class: 'knoepfe' },
+          knopf('Ansehen', () => dialog(`Fassung ${f.id}`, hinweistext(f.text), { ok: 'Schließen' })),
+          knopf('In den Editor laden', () => uebernehmen(f.text)),
+          !f.freigegeben_am && !/\[\[|\]\]/.test(f.text) && knopf('Freigeben', () => freigeben(f)))]),
+      'Noch keine Fassungen.'));
+  });
+  return karte('Datenschutzhinweis für Online-Anfragen',
+    h('p', { class: 'leise' }, 'Das Anfrageformular ist aus, bis ein Admin einen rechtlich geprüften Text freigibt. '
+      + 'Die Vorlage ist nur ein Entwurf. Alle Platzhalter in [[ ]] müssen vor der Freigabe ersetzt oder gestrichen sein. '
+      + 'Gespeicherte Fassungen ändern sich nie.'),
+    fassungen, form);
 }
 
 const nutzer = ({ lesen }) => bereich(async neu => karte('Nutzer',
@@ -124,7 +200,9 @@ async function system({ lesen }) {
 }
 
 export default async function verwaltung(ctx) {
-  const teile = await Promise.all([modell(ctx), kanzlei(ctx), nutzer(ctx)]);
+  let datenschutzNeu = async () => {};
+  const teile = await Promise.all([modell(ctx), kanzlei(ctx, () => datenschutzNeu()),
+    datenschutz(ctx, neu => { datenschutzNeu = neu; }), nutzer(ctx)]);
   return h('div', {}, h('h1', {}, 'Verwaltung'), teile, sicherung(ctx), await system(ctx),
     h('details', { class: 'karte' }, h('summary', {}, 'Protokoll (die letzten 100 Einträge)'),
       protokolltabelle(await ctx.lesen('/api/audit'), true)));

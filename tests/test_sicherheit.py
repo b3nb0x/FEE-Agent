@@ -201,8 +201,10 @@ def test_chunked_am_echten_server(test_env):
 
 
 def test_anfrage_feldlaengen(test_env):
-    voll = {"name": "😀" * 100, "email": "e" * 200, "telefon": "1" * 50, "anliegen": "😀" * 3000}
-    for feld in voll:
+    from conftest import hinweis_freigeben
+    voll = {"name": "😀" * 100, "email": "e" * 200, "telefon": "1" * 50, "anliegen": "😀" * 3000,
+            "hinweis_id": hinweis_freigeben()}
+    for feld in ("name", "email", "telefon", "anliegen"):
         zu_lang = {**voll, feld: voll[feld] + "x"}
         assert test_env.post("/api/anfrage", json=zu_lang).status_code == 422, feld
     assert test_env.post("/api/anfrage", json={**voll, "anliegen": "  "}).status_code == 400

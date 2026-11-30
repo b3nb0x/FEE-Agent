@@ -17,13 +17,13 @@ const zeiten = ({ url, lesen }, rechnungenNeu) => bereich(async neu => {
     h('button', { type: 'submit' }, 'Eintragen')),
     tabelle(['Datum', 'Dauer', 'Tätigkeit', ''], eintraege.map(z => [
       datum(z.datum), `${z.minuten} Min.`, z.text,
-      z.abgerechnet ? h('span', { class: 'gruen' }, 'Freigegeben') : knopf('Löschen', async () => {
+      z.abgerechnet ? h('span', { class: 'gruen' }, 'Freigegeben') : istAdmin() && knopf('Löschen', async () => {
         if (!await frage('Zeit löschen', `${datum(z.datum)}: ${z.text}`, 'Löschen')) return;
         await senden(url('zeiten', z.id), undefined, 'DELETE');
         await neu();
       })]), 'Noch keine Zeiten.'),
     h('p', { class: 'leise' }, `Offen: ${stunden(summe.offen_min)} · Freigegeben: ${stunden(summe.abgerechnet_min)}`),
-    summe.offen_min > 0 && knopf('Offene Zeiten für die Rechnung freigeben', async () => {
+    istAdmin() && summe.offen_min > 0 && knopf('Offene Zeiten für die Rechnung freigeben', async () => {
       if (!await frage('Zeiten freigeben', 'Freigegebene Zeiten lassen sich nicht mehr löschen.', 'Freigeben')) return;
       await senden(url('zeiten', 'abrechnen'));
       await neu();

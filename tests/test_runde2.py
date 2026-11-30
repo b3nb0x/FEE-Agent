@@ -57,7 +57,9 @@ def test_upload_grenze(client, monkeypatch):
 
 
 def test_mandatsanfragen_begrenzt(test_env):
-    codes = [test_env.post("/api/anfrage", json={"name": "A", "anliegen": "x"}).status_code
+    from conftest import hinweis_freigeben
+    daten = {"name": "A", "anliegen": "x", "hinweis_id": hinweis_freigeben()}
+    codes = [test_env.post("/api/anfrage", json=daten).status_code
              for _ in range(6)]
     assert codes == [200] * 5 + [429]
 
@@ -98,7 +100,8 @@ def test_protokoll_login_und_nur_admin_global(client, monkeypatch):
     assert {"login", "login-fehlgeschlagen", "nutzer-registrieren"} <= {a["aktion"] for a in log}
     assert "geheimes-passwort" not in str(log)
     assert anna.get("/api/audit").status_code == 403
-    assert anna.get("/api/audit?mandate=tf").status_code == 200
+    assert anna.get("/api/audit?mandate=tf").status_code == 403
+    assert client.get("/api/audit?mandate=tf").status_code == 200
 
 
 # ---------------------------------------------------------------- Portal
