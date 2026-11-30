@@ -1,0 +1,32 @@
+# Architektur
+
+```
+Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQLite
+                      ↑ schutz.py                        ↘ Fallordner
+```
+
+| Teil | Aufgabe |
+|---|---|
+| `server.py` | Nur Start (HTTP, HTTPS) |
+| `app.py` | App zusammensetzen: Schutz, Schnittstellen, Oberfläche |
+| `schutz.py` | Für jede Anfrage: Netz, Herkunft, Größe, Anmeldung, Header |
+| `api/` | Je Themenbereich ein Modul. Prüft Rechte und Eingaben, rechnet nicht selbst |
+| `api/gemeinsam.py` | Hilfen, die mehrere Schnittstellen brauchen |
+| `analysen.py`, `agent.py` | KI-Analysen im Hintergrund, Aufrufe der Subagenten |
+| `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
+| `schema.py` | Tabellen und Migrationen, nur hinzufügend |
+| `db.py` | Alle übrigen Datenbankzugriffe |
+| `web/` | Oberfläche als ES-Module ohne Build-Schritt und ohne Inline-Code |
+
+## Regeln
+1. **Abhängigkeiten nur nach unten:** `api` → Fachlogik → `db`. Nie umgekehrt.
+2. **Fälle** werden in `api/` nur über `gemeinsam.fall_ordner()` geöffnet, Originale nur
+   über die Liste aus `gemeinsam.originale()`, nie über einen Pfad vom Browser.
+3. **Datenbank:** Migrationen fügen nur hinzu, damit die vorige Version weiter startet.
+   Neue Tabellen mit Falldaten gehören auch in `db.FALL_TABELLEN`, sonst bleiben beim
+   Löschen Daten zurück (ein Test prüft das).
+4. **Browser:** Elemente nur mit `h()` erzeugen, nie mit `innerHTML`. Jede Ansicht gehört
+   zu genau einem Fall. Beim Verlassen werden ihre Anfragen abgebrochen.
+5. **Protokoll:** Änderungen an Fristen, Dokumenten, Rechten, Rechnungen und Fällen
+   protokollieren, aber keine Passwörter oder Schlüssel.
+6. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.

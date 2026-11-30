@@ -1,0 +1,49 @@
+"""App zusammensetzen: Schutz, Schnittstellen, Oberfläche."""
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import db, schutz
+from .api import (
+    abrechnung,
+    dokumente,
+    einstellungen,
+    faelle,
+    fristen,
+    ki,
+    portal,
+    schriftverkehr,
+    verwaltung,
+    zugang,
+)
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+db.init()
+db.analysen_nach_neustart()
+
+# Swagger-Oberfläche lädt Skripte aus dem Internet – nicht in einer Kanzlei
+app = FastAPI(title="F.E.E. Agent", version="1.0.0", docs_url=None, redoc_url=None)
+
+# Zuletzt registriert = ganz außen: Header gelten auch für Fehlerantworten
+app.middleware("http")(schutz.guard)
+app.middleware("http")(schutz.sicherheits_header)
+
+for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
+              schriftverkehr, portal, verwaltung):
+    app.include_router(modul.router)
+
+
+@app.get("/")
+def index():
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/anfrage")
+def anfrage_formular():
+    return FileResponse(WEB_DIR / "anfrage.html")
+
+
+app.mount("/static", StaticFiles(directory=WEB_DIR / "static"))

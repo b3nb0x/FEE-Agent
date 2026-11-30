@@ -1,0 +1,73 @@
+# Anforderungen
+
+Jede Anforderung hat eine Nummer. „Nachweis" nennt die Tests (`tests/`) oder sagt,
+was offen ist. Neue Anforderungen hier zuerst eintragen, dann umsetzen.
+
+## Fälle
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| F1 | Fälle nach Rechtsgebiet gruppiert, mit Name, Aktenzeichen, Status, Zahlen und nächster Frist; filterbar | test_faelle, Browser |
+| F2 | Jeder Fall hat Bereiche: Übersicht, Dokumente, Fristen, KI-Analyse, Schriftverkehr, Abrechnung, Protokoll | Browser |
+| F3 | Strikte Trennung: nie Daten, Eingaben oder Antworten eines anderen Falls anzeigen oder speichern | Browser |
+| F4 | Archivieren ist umkehrbar, warnt bei offenen Fristen und ist während einer Analyse gesperrt | test_faelle, test_runde2, test_analysen |
+| F5 | Endgültig löschen: nur Admin, nur im Archiv, mit Grund und eingetipptem Kurznamen; Rechnungen acht Jahre geschützt | test_faelle |
+| F6 | Akte mit Versionen und Schutz vor gleichzeitigen Änderungen | test_runde2 |
+| F7 | Kontakte mit Kollisionsprüfung (Mandant/Gegner, beide Richtungen) | test_regression |
+| F8 | Vorhandene Fälle werden nie überschrieben | test_regression |
+| F9 | Mandatsanfrage über eigenes Formular, begrenzt auf 5 pro Stunde und Gerät | test_runde2, Browser |
+
+## Fristen und Termine
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| T1 | Fristende nach §§ 187, 188 BGB; § 193 BGB verschiebt bewusst nicht | test_regression |
+| T2 | Fristen aus Dokumenten erkennen und als ungeprüft (`auto:`) kennzeichnen | test_regression, test_runde2 |
+| T3 | Anlegen, ändern (samt Vorfrist), erledigen, wieder öffnen; alles im Protokoll | test_runde2 |
+| T4 | Wiedervorlage über alle Fälle, Termine, Kalender-Export ohne Fristtexte | test_runde2 |
+
+## Dokumente und Schriftverkehr
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| D1 | PDF, Scan, Bild, Word, Excel, E-Mail mit Anhängen lesen; Fehler immer melden | test_regression, test_fachlogik |
+| D2 | Originale nie überschreiben; Download nur als Datei, nie als Webseite | test_regression, test_runde2 |
+| D3 | beA-Ein- und Ausgang über Ordner, Paperless, Diktat (whisper), Vorlagen | test_fachlogik, test_regression |
+
+## KI-Analyse
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| K1 | Fünf Subagenten nacheinander, Fortschritt je Schritt sichtbar | test_analysen |
+| K2 | Analysen bleiben beim Fall gespeichert; nach einem Neustart gelten laufende als abgebrochen | test_analysen |
+| K3 | Cloud-Modelle nur nach ausdrücklicher Bestätigung (Server prüft); nie automatisch als Standard | test_runde2, test_gui |
+| K4 | Bei Fehlern abbrechen, nicht weiterrechnen; Haftungshinweis immer vollständig | test_regression |
+| K5 | Nicht gekennzeichnete Fundstellen: einmal nachbessern, sonst deutlich warnen | test_analysen |
+
+## Abrechnung
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| A1 | RVG-Gebühren nach § 13 RVG / Anlage 2 (Stand 2025) | test_regression |
+| A2 | Rechnungen mit festgeschriebenen Pflichtangaben und eindeutiger Nummer | test_runde3, test_regression |
+| A3 | XRechnung 3.0 | **offen:** KoSIT-Prüfung steht aus, daher „ungeprüft" |
+| A4 | Storno, Auslagen, Vorschüsse, Auslandsfälle | **nicht enthalten**, erst steuerlich klären |
+
+## Sicherheit und Betrieb
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen, 12-Stunden-Sitzung; Entzug wirkt sofort | test_api, test_regression |
+| S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
+| S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen; nur erlaubte Netze | test_runde2, test_regression |
+| S4 | Im Netzwerk HTTPS, unverschlüsselt nur auf diesem Rechner (wenn Zertifikat eingerichtet) | test_runde3 |
+| S5 | Portal nur mit Sachverhalt und geprüften Fristen, 30 Tage gültig, sperrbar | test_runde2 |
+| S6 | Protokoll ohne Passwörter; API-Key nur für Admins und nie im Export | test_runde2, test_regression |
+| S7 | Sicherung auf Wunsch verschlüsselt, geprüft, vollständig wiederherstellbar | test_runde3 |
+| S8 | Datenbank nur für den Besitzer lesbar; bestehende Datenbanken werden ohne Datenverlust übernommen | test_regression, test_runde2, test_analysen |
+| S9 | Tests berühren nie echte Daten | conftest |
+
+## Bedienung
+| Nr. | Anforderung | Nachweis |
+|---|---|---|
+| B1 | Jede Seite hat eine eigene Adresse; Zurück-Taste und Neuladen funktionieren | Browser |
+| B2 | Verständliche Meldungen, Rückfragen vor riskanten Aktionen, deutsche Daten, Resttage | Browser |
+| B3 | Bedienbar per Tastatur und auf dem Handy | Browser |
+
+## Muss die Kanzlei klären
+§ 203 StGB, § 43e BRAO und Datenschutz bei Cloud-KI; Umsatzsteuer und E-Rechnung;
+Aufbewahrungsfristen; fachliche Prüfung von Fristen, Gebühren und KI-Ergebnissen.

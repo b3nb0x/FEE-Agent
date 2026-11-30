@@ -1,0 +1,11 @@
+/* Rechnung (Druck) und Mandantenportal */
+body { font-family: Georgia, serif; max-width: 700px; margin: 40px auto; padding: 0 16px; color: #111; }
+h1 { font-size: 20px; border-bottom: 2px solid #111; }
+h2 { font-size: 16px; margin-top: 28px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td, th { padding: 6px; border-bottom: 1px solid #ccc; text-align: left; }
+pre { white-space: pre-wrap; font-size: 13px; }
+.r { text-align: right; }
+.summe { font-weight: bold; font-size: 16px; border-top: 2px solid #111; }
+.klein, .hinweis { color: #555; font-size: 12px; }
+.ueber { background: #fde8e8; }

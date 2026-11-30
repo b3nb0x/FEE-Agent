@@ -12,12 +12,19 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
 
+from . import schema
+
 DB_PATH = Path(os.environ.get(
     "FEE_DB_PATH", Path.home() / ".config" / "fee-agent" / "feeagent.db"))
+
+
+_bereit: set = set()  # Datenbanken, deren Schema in diesem Prozess geprüft ist
+_schema_lock = threading.Lock()
 
 
 def conn() -> sqlite3.Connection:
@@ -26,86 +33,16 @@ def conn() -> sqlite3.Connection:
     if DB_PATH.stat().st_mode & 0o077:  # Mandatsdaten + API-Key: nur Besitzer
         DB_PATH.chmod(0o600)
     c = sqlite3.connect(DB_PATH)
-    c.execute("PRAGMA journal_mode=WAL")
+    with _schema_lock:
+        if DB_PATH not in _bereit:
+            schema.anlegen(c)
+            _bereit.add(DB_PATH)
     return c
 
 
 def init() -> None:
-    with conn() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS settings(
-            key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS users(
-            name TEXT PRIMARY KEY, role TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS memory(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT NOT NULL, t REAL, typ TEXT,
-            inhalt TEXT, quelle TEXT);
-        CREATE INDEX IF NOT EXISTS idx_memory_mandate ON memory(mandate);
-        CREATE TABLE IF NOT EXISTS fristen(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT NOT NULL, datum TEXT NOT NULL,
-            text TEXT NOT NULL, erledigt INTEGER DEFAULT 0);
-        CREATE INDEX IF NOT EXISTS idx_fristen_mandate ON fristen(mandate, datum);
-        CREATE TABLE IF NOT EXISTS kontakte(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT NOT NULL, rolle TEXT NOT NULL,
-            name TEXT NOT NULL, kontakt TEXT DEFAULT '');
-        CREATE INDEX IF NOT EXISTS idx_kontakte_mandate ON kontakte(mandate);
-        CREATE TABLE IF NOT EXISTS zeiten(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT NOT NULL, datum TEXT NOT NULL,
-            minuten INTEGER NOT NULL, text TEXT NOT NULL,
-            abgerechnet INTEGER DEFAULT 0);
-        CREATE INDEX IF NOT EXISTS idx_zeiten_mandate ON zeiten(mandate, datum);
-        CREATE TABLE IF NOT EXISTS rechnungen(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT NOT NULL, nummer TEXT NOT NULL,
-            datum TEXT NOT NULL, stundensatz REAL NOT NULL,
-            summe_min INTEGER NOT NULL, betrag REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS empfaenger(
-            mandate TEXT PRIMARY KEY, daten TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS vorlagen(
-            name TEXT PRIMARY KEY, text TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS portal(
-            mandate TEXT PRIMARY KEY, token TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS termine(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            mandate TEXT, datum TEXT NOT NULL, uhrzeit TEXT DEFAULT '',
-            titel TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS idx_termine_datum ON termine(datum);
-        CREATE TABLE IF NOT EXISTS audit(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            zeit TEXT NOT NULL, user TEXT DEFAULT '', mandate TEXT DEFAULT '',
-            aktion TEXT NOT NULL, detail TEXT DEFAULT '');
-        CREATE INDEX IF NOT EXISTS idx_audit_mandate ON audit(mandate, zeit);
-        """)
-    # Migration: aktenzeichen + zahlstatus nachrüsten
-    with conn() as c:
-        mcols = [r[1] for r in c.execute("PRAGMA table_info(mandate_meta)")] if             c.execute("SELECT name FROM sqlite_master WHERE name='mandate_meta'").fetchone() else []
-        if not mcols:
-            c.execute("CREATE TABLE mandate_meta(mandate TEXT PRIMARY KEY, aktenzeichen TEXT DEFAULT '', bemerkung TEXT DEFAULT '')")
-        rcols = [r[1] for r in c.execute("PRAGMA table_info(rechnungen)")]
-        for col, ddl in (("zahlstatus","TEXT DEFAULT 'offen'"), ("gezahlt_am","TEXT DEFAULT ''")):
-            if col not in rcols:
-                c.execute(f"ALTER TABLE rechnungen ADD COLUMN {col} {ddl}")
-    # Migration bestehender DBs: Spalte rechnung_id nachrüsten
-    with conn() as c:
-        cols = [r[1] for r in c.execute("PRAGMA table_info(zeiten)")]
-        if 'rechnung_id' not in cols:
-            c.execute("ALTER TABLE zeiten ADD COLUMN rechnung_id INTEGER")
-    # bis=0: Portal-Links von vor der Befristung sind abgelaufen
-    # auto_key: Ursprung geprüfter Auto-Fristen (sonst kämen sie beim Scan wieder)
-    with conn() as c:
-        for tab, col, ddl in (("portal", "bis", "REAL DEFAULT 0"),
-                              ("fristen", "auto_key", "TEXT"),
-                              ("rechnungen", "daten", "TEXT"),
-                              ("mandate_meta", "anzeigename", "TEXT DEFAULT ''"),
-                              ("mandate_meta", "rechtsgebiet", "TEXT DEFAULT ''"),
-                              ("mandate_meta", "status", "TEXT DEFAULT ''")):
-            if col not in [r[1] for r in c.execute(f"PRAGMA table_info({tab})")]:
-                c.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {ddl}")
-    # Einmalige Migration alter JSON-Dateien (werden zu .bak)
+    """Beim Start: Schema anlegen und alte JSON-Dateien einmalig übernehmen."""
+    conn().close()
     _import_json_file(DB_PATH.parent / "config.json", "settings", ("key", "value"))
     _import_json_file(DB_PATH.parent / "users.json", "users", ("name", "role"))
 
@@ -129,14 +66,11 @@ def _import_json_file(pfad: Path, tabelle: str, spalten: tuple) -> None:
 # ------------------------------------------------------------------ Settings
 
 def get_settings(defaults: dict) -> dict:
-    init()
-    _import_json_file(DB_PATH.parent / "config.json", "settings", ("key", "value"))
     with conn() as c:
         return {**defaults, **dict(c.execute("SELECT key, value FROM settings"))}
 
 
 def set_settings(cfg: dict) -> None:
-    init()
     with conn() as c:
         c.executemany("INSERT INTO settings(key,value) VALUES(?,?) "
                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -146,15 +80,12 @@ def set_settings(cfg: dict) -> None:
 # ------------------------------------------------------------------ Nutzer
 
 def load_users() -> dict:
-    init()
-    _import_json_file(DB_PATH.parent / "users.json", "users", ("name", "role"))
     with conn() as c:
         return {name: {"role": role} for name, role in
                 c.execute("SELECT name, role FROM users")}
 
 
 def save_users(users: dict) -> None:
-    init()
     with conn() as c:
         c.execute("DELETE FROM users")
         c.executemany("INSERT INTO users VALUES(?,?)",
@@ -168,7 +99,6 @@ def _mandat_key(mandate_dir: Path) -> str:
 
 
 def add(mandate_dir: Path, typ: str, inhalt: str, quelle: str = "master") -> dict:
-    init()
     eintrag = {"t": round(time.time(), 2), "typ": typ,
                "inhalt": inhalt.strip()[:100_000], "quelle": quelle}
     with conn() as c:
@@ -180,7 +110,6 @@ def add(mandate_dir: Path, typ: str, inhalt: str, quelle: str = "master") -> dic
 
 
 def all_entries(mandate_dir: Path) -> list:
-    init()
     _import_memory_jsonl(mandate_dir)
     with conn() as c:
         return [dict(zip(("id", "t", "typ", "inhalt", "quelle"), row)) for row in
@@ -214,7 +143,6 @@ def search(mandate_dir: Path, begriff: str, limit: int = 20) -> list:
 
 
 def add_frist(mandate: str, datum: str, text: str) -> dict:
-    init()
     with conn() as c:
         # Duplikatschutz: gleiche Frist (mandate+datum+textanfang) nicht doppelt
         alt = c.execute("SELECT id,datum,text,erledigt FROM fristen "
@@ -231,7 +159,6 @@ def add_frist(mandate: str, datum: str, text: str) -> dict:
 
 
 def fristen(mandate: str) -> list:
-    init()
     with conn() as c:
         rows = c.execute("SELECT id,datum,text,erledigt FROM fristen "
                          "WHERE mandate=? ORDER BY datum", (mandate,)).fetchall()
@@ -253,7 +180,6 @@ def _vorfrist(datum: str, text: str, tage: int) -> tuple:
 
 def frist_aendern(fid: int, mandate: str, datum: str, text: str) -> dict | None:
     """Frist samt zugehöriger Vorfrist ändern. Rückgabe: alter Stand."""
-    init()
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")
         alt = c.execute("SELECT datum, text FROM fristen WHERE id=? AND mandate=?",
@@ -275,7 +201,6 @@ def frist_aendern(fid: int, mandate: str, datum: str, text: str) -> dict | None:
 
 def kontakte(mandate: str) -> list:
     """Kontakte eines Mandats (Mandant, Gegner, Gericht, Zeugen)."""
-    init()
     with conn() as c:
         return [dict(zip(("id", "mandate", "rolle", "name", "kontakt"), row))
                 for row in c.execute(
@@ -284,7 +209,6 @@ def kontakte(mandate: str) -> list:
 
 
 def kontakt_add(mandate: str, rolle: str, name: str, kontakt: str) -> dict:
-    init()
     with conn() as c:
         cur = c.execute("INSERT INTO kontakte(mandate,rolle,name,kontakt) "
                         "VALUES(?,?,?,?)", (mandate, rolle, name, kontakt))
@@ -300,7 +224,6 @@ def kontakt_del(kid: int, mandate: str) -> None:
 
 def delete_note(mandate_dir: Path, note_id: int) -> None:
     """Handnotiz entfernen (nur eigene Handnotizen, keine Workflow-Einträge)."""
-    init()
     with conn() as c:
         c.execute("DELETE FROM memory WHERE id=? AND mandate=? AND quelle='handnotiz'",
                   (note_id, _mandat_key(mandate_dir)))
@@ -309,7 +232,6 @@ def delete_note(mandate_dir: Path, note_id: int) -> None:
 # ------------------------------------------------------------------ Zeiten
 
 def zeiten(mandate: str) -> list:
-    init()
     with conn() as c:
         rows = c.execute("SELECT id,datum,minuten,text,abgerechnet FROM zeiten "
                          "WHERE mandate=? ORDER BY datum, id", (mandate,)).fetchall()
@@ -318,7 +240,6 @@ def zeiten(mandate: str) -> list:
 
 
 def zeit_add(mandate: str, datum: str, minuten: int, text: str) -> dict:
-    init()
     with conn() as c:
         cur = c.execute("INSERT INTO zeiten(mandate,datum,minuten,text,abgerechnet) "
                         "VALUES(?,?,?,?,0)", (mandate, datum, minuten, text))
@@ -334,7 +255,6 @@ def zeit_del(zid: int, mandate: str) -> None:
 
 def zeiten_summe(mandate: str) -> dict:
     """Offene und abgerechnete Minuten des Mandats."""
-    init()
     with conn() as c:
         offen = c.execute("SELECT COALESCE(SUM(minuten),0) FROM zeiten "
                           "WHERE mandate=? AND abgerechnet=0", (mandate,)).fetchone()[0]
@@ -345,7 +265,6 @@ def zeiten_summe(mandate: str) -> dict:
 
 def zeiten_abrechnen(mandate: str) -> int:
     """Alle offenen Zeiten als abgerechnet markieren. Rückgabe: Anzahl."""
-    init()
     with conn() as c:
         cur = c.execute("UPDATE zeiten SET abgerechnet=1 "
                         "WHERE mandate=? AND abgerechnet=0", (mandate,))
@@ -363,14 +282,12 @@ def kanzlei_set(daten: dict) -> None:
 
 
 def empfaenger(mandate: str) -> dict:
-    init()
     with conn() as c:
         row = c.execute("SELECT daten FROM empfaenger WHERE mandate=?", (mandate,)).fetchone()
     return json.loads(row[0]) if row else {}
 
 
 def empfaenger_set(mandate: str, daten: dict) -> None:
-    init()
     with conn() as c:
         c.execute("INSERT OR REPLACE INTO empfaenger VALUES(?,?)",
                   (mandate, json.dumps(daten, ensure_ascii=False)))
@@ -381,7 +298,6 @@ def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict,
     """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten. Alle Angaben
     werden mitgespeichert: spätere Stammdaten ändern alte Rechnungen nicht."""
     from . import xrechnung
-    init()
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")  # keine Doppelabrechnung bei Parallelaufruf
         rows = c.execute("SELECT id, minuten, text, datum FROM zeiten "
@@ -413,7 +329,6 @@ def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict,
 
 
 def rechnungen(mandate: str) -> list:
-    init()
     with conn() as c:
         return [dict(zip(("id", "mandate", "nummer", "datum", "stundensatz",
                           "summe_min", "betrag", "zahlstatus", "gezahlt_am"), row))
@@ -424,7 +339,6 @@ def rechnungen(mandate: str) -> list:
 
 def rechnung(rid: int, mandate: str) -> dict | None:
     """Rechnung mit Positionen (die zugehörigen Zeiten)."""
-    init()
     with conn() as c:
         row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,daten "
                         "FROM rechnungen WHERE id=? AND mandate=?",
@@ -444,14 +358,12 @@ def rechnung(rid: int, mandate: str) -> dict | None:
 
 def vorlagen() -> list:
     """Kanzleiweite Schriftsatz-Vorlagen (Name → Text)."""
-    init()
     with conn() as c:
         return [{"name": r[0], "text": r[1]} for r in
                 c.execute("SELECT name, text FROM vorlagen ORDER BY name")]
 
 
 def vorlage_speichern(name: str, text: str) -> None:
-    init()
     with conn() as c:
         c.execute("INSERT INTO vorlagen(name,text) VALUES(?,?) "
                   "ON CONFLICT(name) DO UPDATE SET text=excluded.text",
@@ -470,7 +382,6 @@ PORTAL_TAGE = 30
 
 def portal_token(mandate: str) -> tuple:
     """Gültigen Portal-Token holen oder neu erzeugen: (token, gültig bis)."""
-    init()
     import secrets
     with conn() as c:
         row = c.execute("SELECT token, bis FROM portal WHERE mandate=? AND bis>?",
@@ -490,7 +401,6 @@ def portal_widerrufen(mandate: str) -> None:
 
 def portal_mandat(token: str) -> str | None:
     """Mandat zu einem Portal-Token (oder None)."""
-    init()
     with conn() as c:
         row = c.execute("SELECT mandate FROM portal WHERE token=? AND bis>?",
                         (token, time.time())).fetchone()
@@ -499,7 +409,6 @@ def portal_mandat(token: str) -> str | None:
 
 def alle_fristen() -> list:
     """Wiedervorlage über alle Mandate, sortiert nach Datum."""
-    init()
     with conn() as c:
         rows = c.execute("SELECT id,mandate,datum,text,erledigt FROM fristen "
                          "ORDER BY datum").fetchall()
@@ -514,7 +423,6 @@ META = ("aktenzeichen", "bemerkung", "anzeigename", "rechtsgebiet", "status")
 
 
 def alle_meta() -> dict:
-    init()
     with conn() as c:
         return {r[0]: dict(zip(META, r[1:])) for r in
                 c.execute(f"SELECT mandate, {', '.join(META)} FROM mandate_meta")}
@@ -526,7 +434,6 @@ def meta(mandate: str) -> dict:
 
 def meta_set(mandate: str, **felder) -> None:
     """Nur übergebene Felder ändern (None = unverändert)."""
-    init()
     with conn() as c:
         c.execute("INSERT OR IGNORE INTO mandate_meta(mandate) VALUES(?)", (mandate,))
         for feld in META:
@@ -535,16 +442,19 @@ def meta_set(mandate: str, **felder) -> None:
                           (felder[feld], mandate))
 
 
+# Alle Tabellen mit Falldaten (Protokoll wird gesondert anonymisiert)
+FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
+                 "termine", "mandate_meta", "empfaenger", "analysen")
+
+
 def mandat_loeschen(mandate: str, kennung: str) -> None:
     """Alle Einträge eines Mandats endgültig löschen. Im Protokoll bleiben nur
     Zeit, Nutzer und Aktion unter einer neutralen Kennung."""
-    init()
     c = conn()
     try:
         c.execute("PRAGMA secure_delete=ON")  # gelöschte Inhalte überschreiben
         with c:
-            for t in ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
-                      "termine", "mandate_meta", "empfaenger"):
+            for t in FALL_TABELLEN:
                 c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
             c.execute("UPDATE audit SET mandate=?, detail='' WHERE mandate=?",
                       (kennung, mandate))
@@ -556,7 +466,6 @@ def mandat_loeschen(mandate: str, kennung: str) -> None:
 # ------------------------------------------------------------------ Termine
 
 def termin_add(mandate: str | None, datum: str, uhrzeit: str, titel: str) -> dict:
-    init()
     with conn() as c:
         cur = c.execute("INSERT INTO termine(mandate,datum,uhrzeit,titel) VALUES(?,?,?,?)",
                         (mandate, datum, uhrzeit, titel))
@@ -565,7 +474,6 @@ def termin_add(mandate: str | None, datum: str, uhrzeit: str, titel: str) -> dic
 
 
 def termine_bis(datum_bis: str, mandate: str | None = None) -> list:
-    init()
     with conn() as c:
         if mandate:
             rows = c.execute("SELECT id,mandate,datum,uhrzeit,titel FROM termine "
@@ -601,7 +509,6 @@ def kollisionspruefung(mandate: str, name: str) -> list:
     Bewusst großzügig (Teiltreffer in beide Richtungen): ein Hinweis zu viel
     ist harmlos, eine übersehene Kollision nicht.
     """
-    init()
     gesucht = name.strip().casefold()
     if not gesucht:
         return []
@@ -628,7 +535,6 @@ def add_frist_mit_vorfrist(mandate: str, datum: str, text: str,
 
 def audit(user: str, aktion: str, mandate: str = "", detail: str = "") -> None:
     """Änderung protokollieren (revisionssicher)."""
-    init()
     with conn() as c:
         c.execute("INSERT INTO audit(zeit,user,mandate,aktion,detail) VALUES(?,?,?,?,?)",
                   (time.strftime("%Y-%m-%d %H:%M:%S"), user[:50], mandate[:100],
@@ -636,7 +542,6 @@ def audit(user: str, aktion: str, mandate: str = "", detail: str = "") -> None:
 
 
 def audit_liste(mandate: str = "", limit: int = 100) -> list:
-    init()
     with conn() as c:
         if mandate:
             rows = c.execute("SELECT zeit,user,aktion,detail FROM audit WHERE mandate=? "
@@ -653,7 +558,6 @@ def audit_liste(mandate: str = "", limit: int = 100) -> list:
 
 def suche(begriff: str) -> list:
     """Notizen, Fristen, Kontakte, Termine, Aktenzeichen: (mandat, art, text)."""
-    init()
     gesucht = begriff.casefold()
     with conn() as c:  # in Python vergleichen: SQLite kennt bei Umlauten kein groß/klein
         return [r for r in c.execute("""
@@ -664,3 +568,69 @@ def suche(begriff: str) -> list:
                 WHERE mandate IS NOT NULL
             UNION ALL SELECT mandate, 'Aktenzeichen', aktenzeichen || ' ' || bemerkung
                 FROM mandate_meta""") if gesucht in (r[2] or "").casefold()]
+
+
+# ------------------------------------------------------------------ KI-Analysen
+
+_AKTIV = "status IN ('wartet','laeuft')"
+_ANALYSE = ("id", "erstellt", "nutzer", "frage", "modell", "status")
+
+
+def analyse_neu(mandate: str, nutzer: str, frage: str, modell: str) -> int | None:
+    """Neue Analyse vormerken; None, wenn im Fall schon eine aktiv ist."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute(f"SELECT 1 FROM analysen WHERE mandate=? AND {_AKTIV}",
+                     (mandate,)).fetchone():
+            return None
+        return c.execute(
+            "INSERT INTO analysen(mandate,erstellt,nutzer,frage,modell,status) "
+            "VALUES(?,?,?,?,?,'wartet')",
+            (mandate, time.strftime("%Y-%m-%d %H:%M"), nutzer, frage, modell)).lastrowid
+
+
+def analyse_setzen(aid: int, **felder) -> bool:
+    """Aktive Analyse ändern. False = inzwischen beendet oder abgebrochen."""
+    if "phasen" in felder:
+        felder["phasen"] = json.dumps(felder["phasen"], ensure_ascii=False)
+    with conn() as c:
+        return c.execute(
+            f"UPDATE analysen SET {', '.join(f + '=?' for f in felder)} "
+            f"WHERE id=? AND {_AKTIV}", (*felder.values(), aid)).rowcount > 0
+
+
+def analyse_abbrechen(aid: int, mandate: str) -> bool:
+    with conn() as c:
+        return c.execute(f"UPDATE analysen SET status='abgebrochen' WHERE id=? AND mandate=? "
+                         f"AND {_AKTIV}", (aid, mandate)).rowcount > 0
+
+
+def analysen_nach_neustart() -> None:
+    with conn() as c:
+        c.execute(f"UPDATE analysen SET status='abgebrochen', "
+                  f"fehler='Server wurde neu gestartet' WHERE {_AKTIV}")
+
+
+def analyse_aktiv(mandate: str) -> bool:
+    with conn() as c:
+        return c.execute(f"SELECT 1 FROM analysen WHERE mandate=? AND {_AKTIV}",
+                         (mandate,)).fetchone() is not None
+
+
+def analysen(mandate: str) -> list:
+    with conn() as c:
+        return [dict(zip(_ANALYSE, r)) for r in c.execute(
+            f"SELECT {', '.join(_ANALYSE)} FROM analysen WHERE mandate=? ORDER BY id DESC",
+            (mandate,))]
+
+
+def analyse(aid: int, mandate: str) -> dict | None:
+    felder = (*_ANALYSE, "phasen", "ergebnis", "fehler")
+    with conn() as c:
+        r = c.execute(f"SELECT {', '.join(felder)} FROM analysen WHERE id=? AND mandate=?",
+                      (aid, mandate)).fetchone()
+    if not r:
+        return None
+    out = dict(zip(felder, r))
+    out["phasen"] = json.loads(out["phasen"])
+    return out

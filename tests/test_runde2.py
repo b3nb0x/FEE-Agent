@@ -1,5 +1,6 @@
 """Tests zu Runde 2: Dokumente, Akte, Fristen, Kalender, Sicherung, Portal, Schutz."""
 import sqlite3
+import time
 import zipfile
 from datetime import date
 
@@ -46,12 +47,12 @@ def test_fremde_herkunft_abgelehnt(client):
 
 
 def test_upload_grenze(client, monkeypatch):
-    from feeagent import server
+    from feeagent import schutz
     _mandat(client)
-    monkeypatch.setattr(server, "MAX_UPLOAD", 100)
+    monkeypatch.setattr(schutz, "MAX_UPLOAD", 100)
     assert _upload(client, inhalt=b"x" * 101).status_code == 413
     assert _upload(client, inhalt=b"x" * 100).status_code == 200
-    monkeypatch.setattr(server, "UPLOAD_RAHMEN", 0)
+    monkeypatch.setattr(schutz, "UPLOAD_RAHMEN", 0)
     assert client.post("/api/anfrage", content=b"x" * 500).status_code == 413
 
 
@@ -70,19 +71,24 @@ def test_endpoint_nur_http(client, url):
 
 def test_cloud_modell_braucht_bestaetigung(client, monkeypatch):
     import feeagent.agent as agent
+    import feeagent.db as db
     monkeypatch.setattr(agent, "llm_chat", lambda *a, **k: "ok")
     _mandat(client)
-    frage = {"mandate": "tf", "question": "x"}
+    frage = {"frage": "x"}
     for url, extern in (("https://api.mistral.ai/v1", True), ("http://8.8.8.8/v1", True),
                         ("http://localhost:1234/v1", False), ("http://10.0.0.5:80/v1", False),
                         ("http://ollama:11434/v1", False)):
         client.post("/api/settings", json={"endpoint": url, "model": "m"})
         assert client.get("/api/settings").json()["extern"] is extern, url
-        r = client.post("/api/mandates/tf/chat", json=frage)
-        assert r.status_code == (409 if extern else 200), url
+        r = client.post("/api/mandates/tf/analysen", json=frage)
+        assert r.status_code == (409 if extern else 202), url
+        while db.analyse_aktiv("tf"):
+            time.sleep(0.01)
     client.post("/api/settings", json={"endpoint": "https://api.mistral.ai/v1", "model": "m"})
-    assert client.post("/api/mandates/tf/chat",
-                       json={**frage, "extern_ok": True}).status_code == 200
+    assert client.post("/api/mandates/tf/analysen",
+                       json={**frage, "extern_ok": True}).status_code == 202
+    while db.analyse_aktiv("tf"):
+        time.sleep(0.01)
 
 
 def test_protokoll_login_und_nur_admin_global(client, monkeypatch):

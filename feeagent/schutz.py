@@ -1,0 +1,75 @@
+"""Schutz für jede Anfrage: Netz, Herkunft, Größe, Anmeldung, Header."""
+import os
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, UploadFile
+from fastapi.responses import JSONResponse
+
+from . import auth, netconfig
+
+MAX_UPLOAD = int(os.environ.get("FEE_MAX_UPLOAD_MB", "50")) * 1024 * 1024
+
+
+UPLOAD_RAHMEN = 1024 * 1024  # Formular-Overhead zusätzlich zur Datei
+
+
+HEADER = {
+    # Kein Inline-Code: eingeschleustes HTML kann im Browser nichts ausführen
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+                               "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+                               "form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",  # Portal-Token steht in der URL
+    "Cache-Control": "no-store",
+}
+
+
+LAN = netconfig.lan_info()
+
+
+# Kein Login nötig: GUI (zeigt selbst das Login-Overlay) und Login-Endpunkt
+OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage")
+OFFENE_PFADE = ("/portal/", "/static/")  # static enthält nur Programmcode
+
+
+def _anfrage_fehler(request):
+    """Fremde Webseiten und übergroße Anfragen früh abweisen."""
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and \
+            urlsplit(origin).netloc != request.headers.get("host"):
+        return JSONResponse(status_code=403, content={"detail": "Fremde Herkunft abgelehnt"})
+    laenge = request.headers.get("content-length", "0")
+    if not laenge.isdigit() or int(laenge) > MAX_UPLOAD + UPLOAD_RAHMEN:
+        return JSONResponse(status_code=413, content={"detail": "Anfrage ist zu groß"})
+    return None
+
+
+def upload_lesen(file: UploadFile) -> bytes:
+    daten = file.file.read(MAX_UPLOAD + 1)
+    if len(daten) > MAX_UPLOAD:
+        raise HTTPException(413, f"Datei ist zu groß (max. {MAX_UPLOAD // 1024 ** 2} MB)")
+    return daten
+
+
+async def guard(request, call_next):
+    client = request.client.host if request.client else ""
+    if not netconfig.client_allowed(client, LAN["ip"]):
+        return JSONResponse(status_code=403,
+                            content={"detail": "Netzwerk nicht erlaubt"})
+    if fehler := _anfrage_fehler(request):
+        return fehler
+    if request.url.path not in OFFEN and \
+            not request.url.path.startswith(OFFENE_PFADE):
+        sess = auth.session(request.cookies.get("fee_session", ""))
+        if not sess:
+            return JSONResponse(status_code=401,
+                                content={"detail": "Nicht angemeldet"})
+        request.state.user = sess
+    return await call_next(request)
+
+
+async def sicherheits_header(request, call_next):
+    resp = await call_next(request)
+    for name, wert in HEADER.items():
+        resp.headers[name] = wert
+    return resp

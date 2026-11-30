@@ -48,6 +48,21 @@ PHASES = [
 ]
 
 
+WARNUNG = ("⚠️ **Achtung:** Dieses Ergebnis enthält Fundstellen ohne Kennzeichnung. "
+           "ALLE Fundstellen sind UNVERIFIZIERT und müssen selbst geprüft werden.")
+RE_FUNDSTELLE = re.compile(r"§|\bArt\.\s*\d|\bAz\.|\b[IVX]+ Z[RBS] \d+/\d+")
+
+
+def fundstellen_offen(text: str) -> bool:
+    """True, wenn Fundstellen genannt, aber nirgends als unverifiziert markiert sind.
+
+    shortcut: prüft nur, ob die Markierung überhaupt vorkommt, nicht je Fundstelle.
+    Für mehr wäre ein Abgleich mit einer Rechtsdatenbank nötig.
+    """
+    text = text.replace(DISCLAIMER, "")
+    return bool(RE_FUNDSTELLE.search(text)) and "UNVERIFIZIERT" not in text.upper()
+
+
 def load_soul(name: str) -> str:
     p = SUBAGENTS_DIR / name / "SOUL.md"
     return p.read_text(encoding="utf-8") if p.exists() else ""
@@ -84,8 +99,11 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
 
 
 def run_workflow(question: str, mandate_ctx: str, settings: dict,
-                 mandate_dir: Path = None) -> dict:
+                 mandate_dir: Path = None, fortschritt=None) -> dict:
     """Führt den 6-Phasen-Workflow aus. Liefert {phases: [{name, output}], final}.
+
+    fortschritt(phases) wird nach jedem Schritt aufgerufen, bevor etwas
+    gespeichert wird. Liefert es False, endet der Workflow sofort.
 
     Nutzt Mandats-Memory (frühere Sitzungen) und den Mandats-Wissensgraph
     (aus Dokumenten extrahierte Normen/Daten/Beträge) als Kontext.
@@ -108,11 +126,23 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
         try:
             out = llm_chat(settings["endpoint"], settings["model"], system, user,
                            settings.get("api_key", ""))
+            if name in ("recherche", "pruefung", "darstellung") and fundstellen_offen(out):
+                # WORKFLOW.md: bei Mängeln genau einmal nachbessern lassen
+                out = llm_chat(
+                    settings["endpoint"], settings["model"], system,
+                    f"{user}\n\n--- Dein Entwurf: ---\n{out}\n\nMangel: Fundstellen sind nicht "
+                    "gekennzeichnet. Gib den Text vollständig neu aus und markiere jede "
+                    "Fundstelle mit '⚠️ UNVERIFIZIERT'. Erfinde nichts.",
+                    settings.get("api_key", ""))
+                if fundstellen_offen(out):
+                    out = f"{WARNUNG}\n\n{out}"
         except Exception as e:  # noqa: BLE001
             # Nie auf einer Fehlermeldung als "Ergebnis" weiterarbeiten
             return {"phases": phases, "final": "",
                     "fehler": f"Subagent '{name}' fehlgeschlagen: {e}"}
         phases.append({"name": name, "output": out})
+        if fortschritt and fortschritt(phases) is False:
+            return {"phases": phases, "final": "", "abgebrochen": True}
         if mandate_dir is not None:
             try:
                 fee_memory.distill(mandate_dir, name, out)

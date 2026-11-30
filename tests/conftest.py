@@ -33,7 +33,8 @@ def test_env(tmp_path, monkeypatch):
 
     from fastapi.testclient import TestClient
     from feeagent import server
-    getattr(server, "_anfragen", {}).clear()
+    from feeagent.api import faelle
+    faelle._anfragen.clear()
     client = TestClient(server.app, client=("10.0.0.51", 5))
     return client
 

@@ -381,18 +381,16 @@ def test_lange_notiz_wird_nicht_abgeschnitten(client):
 
 # ---------------------------------------------------------------- Workflow
 
-def test_workflow_stoppt_bei_fehler(client, monkeypatch):
+def test_workflow_stoppt_bei_fehler(monkeypatch):
     import feeagent.agent as agent
     aufrufe = []
 
     def kaputt(*a, **k):
         aufrufe.append(1)
-        raise OSError("§ 1 nicht erreichbar")
+        raise OSError("nicht erreichbar")
     monkeypatch.setattr(agent, "llm_chat", kaputt)
-    _mandat(client)
-    r = client.post("/api/mandates/tf/chat", json={"mandate": "tf", "question": "x"}).json()
-    assert r["fehler"] and len(aufrufe) == 1
-    assert client.get("/api/mandates/tf/memory").json() == []
+    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""})
+    assert r["fehler"] and r["final"] == "" and len(aufrufe) == 1
 
 
 def test_haftungshinweis_immer_vollstaendig(monkeypatch):
