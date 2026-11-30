@@ -3,6 +3,7 @@ import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, kno
   tabelle } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
 import autosicherung from './sicherung.js';
+import unterschrifttexte from './unterschrifttexte.js';
 
 // Vorsatz der Feldnamen → Bereich
 const KI = {
@@ -226,7 +227,7 @@ async function system({ lesen }) {
 export default async function verwaltung(ctx) {
   let datenschutzNeu = async () => {};
   const teile = await Promise.all([modell(ctx), kanzlei(ctx, () => datenschutzNeu()),
-    datenschutz(ctx, neu => { datenschutzNeu = neu; }), nutzer(ctx)]);
+    datenschutz(ctx, neu => { datenschutzNeu = neu; }), unterschrifttexte(ctx), nutzer(ctx)]);
   return h('div', {}, h('h1', {}, 'Verwaltung'), teile, await autosicherung(ctx), sicherung(ctx),
     await system(ctx),
     h('details', { class: 'karte' }, h('summary', {}, 'Protokoll (die letzten 100 Einträge)'),

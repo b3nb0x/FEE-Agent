@@ -444,7 +444,8 @@ def meta_set(mandate: str, **felder) -> None:
 
 # Alle Tabellen mit Falldaten (Protokoll wird gesondert anonymisiert)
 FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
-                 "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben")
+                 "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben",
+                 "unterschrift_codes", "unterschriften")
 
 
 def mandat_loeschen(mandate: str, kennung: str) -> None:
@@ -834,10 +835,11 @@ def ki_widerrufen(mandate: str, nutzer: str, grund: str) -> int:
         return _ki_widerrufen(c, nutzer, grund, "mandate=?", mandate)
 
 
-def ki_freigaben_entfernen(mandate: str) -> None:
-    """Für neu angelegte Fälle: Eine ältere Version löscht diese Tabelle nicht mit."""
+def altdaten_entfernen(mandate: str) -> None:
+    """Für neu angelegte Fälle: Eine ältere Version löscht diese Tabellen nicht mit."""
     with conn() as c:
-        c.execute("DELETE FROM ki_freigaben WHERE mandate=?", (mandate,))
+        for t in ("ki_freigaben", "unterschrift_codes", "unterschriften"):
+            c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
 
 
 def ki_einstellungen_speichern(werte: dict, nutzer: str) -> int:
@@ -930,3 +932,144 @@ def letzte_loeschung() -> dict | None:
     with conn() as c:
         r = c.execute("SELECT value FROM settings WHERE key='letzte_loeschung'").fetchone()
     return json.loads(r[0]) if r else None
+
+
+# ------------------------------------------------------------------ Unterschriften
+
+_USTEXT = ("id", "art", "titel", "text", "erstellt_von", "erstellt_am", "freigegeben_von",
+           "freigegeben_am", "deaktiviert_am")
+_USLISTE = ("id", "art", "titel", "name", "methode", "unterschrieben_am", "erstellt_von",
+            "widerrufen_am", "widerrufen_von")
+
+
+def _jetzt() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def unterschrift_texte() -> list:
+    with conn() as c:
+        return [dict(zip(_USTEXT, r)) for r in c.execute(
+            f"SELECT {', '.join(_USTEXT)} FROM unterschrift_texte ORDER BY id DESC")]
+
+
+def unterschrift_text_neu(art: str, titel: str, text: str, nutzer: str) -> int:
+    with conn() as c:
+        tid = c.execute("INSERT INTO unterschrift_texte(art,titel,text,erstellt_von,erstellt_am) "
+                        "VALUES(?,?,?,?,?)", (art, titel, text, nutzer, _jetzt())).lastrowid
+        _audit(c, nutzer, "unterschrift-text-neu", "", f"#{tid}: {art}")
+    return tid
+
+
+def unterschrift_text_setzen(tid: int, aktion: str, nutzer: str) -> bool:
+    """freigeben oder deaktivieren, je nur einmal. Deaktivieren beendet offene Codes."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if aktion == "freigeben":
+            n = c.execute("UPDATE unterschrift_texte SET freigegeben_von=?, freigegeben_am=? "
+                          "WHERE id=? AND freigegeben_am=''", (nutzer, _jetzt(), tid)).rowcount
+        else:
+            n = c.execute(f"UPDATE unterschrift_texte SET deaktiviert_am=? "
+                          f"WHERE id=? AND {_FREIGEGEBEN}", (_jetzt(), tid)).rowcount
+            c.execute("DELETE FROM unterschrift_codes WHERE text_id=?", (tid,))
+        if n:
+            _audit(c, nutzer, f"unterschrift-text-{aktion}", "", f"#{tid}")
+    return n > 0
+
+
+def unterschrift_code_neu(mandate: str, hash_: str, text_id: int, name: str, bis: int,
+                          nutzer: str) -> bool:
+    """Ersetzt einen offenen Code dieses Falls. False = Text ist nicht freigegeben."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute(f"SELECT art FROM unterschrift_texte WHERE id=? AND {_FREIGEGEBEN}",
+                      (text_id,)).fetchone()
+        if not r:
+            return False
+        # Der Trigger fall_geloescht braucht diese Zeile, auch bei sehr alten Fällen
+        c.execute("INSERT OR IGNORE INTO mandate_meta(mandate) VALUES(?)", (mandate,))
+        c.execute("INSERT OR REPLACE INTO unterschrift_codes(mandate,hash,text_id,name,bis,"
+                  "erstellt_von) VALUES(?,?,?,?,?,?)", (mandate, hash_, text_id, name, bis, nutzer))
+        _audit(c, nutzer, "unterschrift-code", mandate, f"Text #{text_id}: {r[0]}")
+    return True
+
+
+def _vorgang(c, wo: str, wert: str) -> dict | None:
+    """Offener, nicht abgelaufener Code mit freigegebenem Text. Abgelaufene werden gelöscht."""
+    jetzt = int(time.time())
+    # Obere Grenze: Eine zurückgestellte Uhr verlängert keinen Code
+    c.execute("DELETE FROM unterschrift_codes WHERE bis<=? OR bis>?", (jetzt, jetzt + 15 * 60))
+    r = c.execute("SELECT k.mandate, k.text_id, k.name, k.bis, k.erstellt_von, t.art, t.titel, "
+                  "t.text FROM unterschrift_codes k JOIN unterschrift_texte t ON t.id=k.text_id "
+                  f"WHERE k.{wo}=? AND t.freigegeben_am<>'' AND t.deaktiviert_am=''",
+                  (wert,)).fetchone()
+    return dict(zip(("mandate", "text_id", "name", "bis", "erstellt_von", "art", "titel",
+                     "text"), r)) if r else None
+
+
+def unterschrift_vorgang(hash_: str) -> dict | None:
+    with conn() as c:
+        return _vorgang(c, "hash", hash_)
+
+
+def unterschrift_offen(mandate: str) -> dict | None:
+    """Für die Anzeige im Fall, ohne den Code."""
+    with conn() as c:
+        v = _vorgang(c, "mandate", mandate)
+    return {k: v[k] for k in ("titel", "art", "name", "bis")} if v else None
+
+
+def unterschrift_code_beenden(mandate: str, nutzer: str, hash_: str | None = None) -> bool:
+    """Offenen Code des Falls beenden, mit hash_ nur genau diesen."""
+    with conn() as c:
+        n = c.execute("DELETE FROM unterschrift_codes WHERE mandate=? AND hash=COALESCE(?, hash)",
+                      (mandate, hash_)).rowcount
+        if n:
+            _audit(c, nutzer, "unterschrift-beendet", mandate)
+    return n > 0
+
+
+def unterschrift_speichern(hash_: str, methode: str, bild: bytes | None) -> bool:
+    """Code verbrauchen und Unterschrift speichern, beides in einer Transaktion."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        v = _vorgang(c, "hash", hash_)
+        if not v:
+            return False
+        c.execute("DELETE FROM unterschrift_codes WHERE hash=?", (hash_,))
+        uid = c.execute(
+            "INSERT INTO unterschriften(mandate,text_id,art,titel,text,name,methode,bild,"
+            "unterschrieben_am,erstellt_von) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (v["mandate"], v["text_id"], v["art"], v["titel"], v["text"], v["name"], methode,
+             bild, _jetzt(), v["erstellt_von"])).lastrowid
+        _audit(c, "unterschrift", "unterschrift-erfasst", v["mandate"],
+               f"#{uid}: {v['art']}, {methode}")
+    return True
+
+
+def unterschriften(mandate: str) -> list:
+    """Ohne Text und Bild, neueste zuerst."""
+    with conn() as c:
+        return [dict(zip(_USLISTE, r)) for r in c.execute(
+            f"SELECT {', '.join(_USLISTE)} FROM unterschriften WHERE mandate=? ORDER BY id DESC",
+            (mandate,))]
+
+
+def unterschrift(uid: int, mandate: str) -> dict | None:
+    felder = (*_USLISTE, "text_id", "text", "bild")
+    with conn() as c:
+        r = c.execute(f"SELECT {', '.join(felder)} FROM unterschriften WHERE id=? AND mandate=?",
+                      (uid, mandate)).fetchone()
+    return dict(zip(felder, r)) if r else None
+
+
+def unterschrift_widerrufen(uid: int, mandate: str, nutzer: str) -> bool:
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute("SELECT art, methode FROM unterschriften WHERE id=? AND mandate=? "
+                      "AND art<>'kenntnis' AND widerrufen_am=''", (uid, mandate)).fetchone()
+        if not r:
+            return False
+        c.execute("UPDATE unterschriften SET widerrufen_am=?, widerrufen_von=? WHERE id=?",
+                  (_jetzt(), nutzer, uid))
+        _audit(c, nutzer, "unterschrift-widerrufen", mandate, f"#{uid}: {r[0]}, {r[1]}")
+    return True

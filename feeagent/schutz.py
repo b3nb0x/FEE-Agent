@@ -29,13 +29,21 @@ LAN = netconfig.lan_info()
 
 
 # Kein Login nötig: GUI (zeigt selbst das Login-Overlay) und Login-Endpunkt
-OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info")
+OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info",
+         "/unterschrift", "/api/unterschrift/oeffnen", "/api/unterschrift/absenden",
+         "/api/unterschrift/beenden")
 OFFENE_PFADE = ("/portal/", "/static/")  # static enthält nur Programmcode
+
+
+# Ohne Login erreichbar. Beim Absenden kommt das Bild als Base64 dazu.
+KLEINE_GRENZEN = {"/api/anfrage": MAX_ANFRAGE, "/api/login": MAX_ANFRAGE,
+                  "/api/unterschrift/oeffnen": 1024, "/api/unterschrift/beenden": 1024,
+                  "/api/unterschrift/absenden": 300 * 1024}
 
 
 def _grenze(pfad: str) -> int:
     grenze = MAX_UPLOAD + UPLOAD_RAHMEN
-    return min(grenze, MAX_ANFRAGE) if pfad in ("/api/anfrage", "/api/login") else grenze
+    return min(grenze, KLEINE_GRENZEN.get(pfad, grenze))
 
 
 def _anfrage_fehler(request):

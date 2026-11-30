@@ -604,6 +604,7 @@ def test_datenbank_ohne_freigaben_wird_erweitert(client, gesendet):
     assert client.post(ANALYSEN, json={"frage": "alt"}).status_code == 202
     _fertig()
     with db.conn() as c:
+        c.execute("DROP TRIGGER fall_geloescht")  # gab es damals auch noch nicht
         c.execute("DROP TABLE ki_freigaben")
         c.execute("ALTER TABLE analysen DROP COLUMN freigabe_id")
         vorher = c.execute("SELECT id, frage, status, ergebnis FROM analysen").fetchall()

@@ -64,6 +64,7 @@ def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
         ziel = archiv / f"{slug}-{int(time.time())}"
         # Vor dem Verschieben: Schlägt es fehl, bleibt die Freigabe widerrufen
         db.ki_widerrufen(p.name, nutzer(request), "Fall archiviert")
+        db.unterschrift_code_beenden(p.name, nutzer(request))
         p.rename(ziel)
     db.portal_widerrufen(slug)
     db.audit(nutzer(request), "mandat-archivieren", slug, str(ziel))
@@ -80,7 +81,7 @@ def new_mandate(m: MandateCreate, request: Request):
         except FileExistsError:
             raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
                                      "(auch archivierte Mandate zählen)")
-        db.ki_freigaben_entfernen(p.name)
+        db.altdaten_entfernen(p.name)
     db.meta_set(p.name, anzeigename=m.anzeigename.strip()[:100],
                 rechtsgebiet=m.rechtsgebiet.strip()[:50])
     db.audit(nutzer(request), "mandat-anlegen", p.name, m.anzeigename)
@@ -389,6 +390,7 @@ def archiv_wiederherstellen(name: str, request: Request):
             raise HTTPException(409, "Es gibt schon ein aktives Mandat mit diesem Namen")
         # Eine ältere Version kann den Fall ohne Widerruf archiviert haben
         db.ki_widerrufen(slug, nutzer(request), "Fall wiederhergestellt")
+        db.unterschrift_code_beenden(slug, nutzer(request))
         (agent.MANDATE_DIR / "_archiv" / name).rename(ziel)
     db.audit(nutzer(request), "mandat-wiederherstellen", slug, name)
     return {"ok": True, "slug": slug}

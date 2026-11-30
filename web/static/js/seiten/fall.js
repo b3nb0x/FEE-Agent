@@ -3,6 +3,7 @@ import { feld, formular, h, istAdmin, melde, pfad, senden, STATUS } from '../ker
 import { gebietsliste } from './faelle.js';
 import abrechnung from './fall/abrechnung.js';
 import dokumente from './fall/dokumente.js';
+import einwilligungen from './fall/einwilligungen.js';
 import fristen from './fall/fristen.js';
 import ki from './fall/ki.js';
 import protokoll from './fall/protokoll.js';
@@ -15,6 +16,7 @@ const BEREICHE = {
   fristen: ['Fristen', fristen],
   ki: ['KI-Analyse', ki],
   schriftverkehr: ['Schriftverkehr', schriftverkehr],
+  einwilligungen: ['Einwilligungen', einwilligungen],
   abrechnung: ['Abrechnung', abrechnung],
   protokoll: ['Protokoll', protokoll, true],  // nur Admin
 };

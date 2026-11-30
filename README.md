@@ -69,7 +69,7 @@ Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (d
 
 - **Fälle:** nach Rechtsgebiet gruppiert, filterbar, mit Status, Zahlen und nächster Frist
 - **Fall:** Übersicht (Akte, Kontakte, Notizen, Portal), Dokumente, Fristen, KI-Analyse,
-  Schriftverkehr, Abrechnung, Protokoll (nur Admin). Jede Seite hat eine eigene Adresse.
+  Schriftverkehr, Einwilligungen, Abrechnung, Protokoll (nur Admin). Jede Seite hat eine eigene Adresse.
 - **KI-Analyse:** läuft im Hintergrund, zeigt jeden Schritt, wird beim Fall gespeichert und
   lässt sich abbrechen. Bereits gesendete Daten lassen sich dabei nicht zurückholen. Nach
   einem Neustart gelten laufende Analysen als abgebrochen.
@@ -208,9 +208,9 @@ KI-Einstellungen nicht mehr speichern.
 - **Vorher alle laufenden Analysen abbrechen.** Dann unter „Cloud-Modell" die Adresse
   löschen und speichern. Das widerruft alle Freigaben, und die alte Version kann das
   Cloud-Ziel nicht mehr nutzen. Danach FEE-Agent beenden.
-- Ältere Versionen widerrufen Freigaben beim Archivieren nicht und löschen sie beim
-  endgültigen Löschen nicht mit. Ohne den Schritt oben könnte ein dort gelöschter und mit
-  gleichem Namen neu angelegter Fall später als freigegeben gelten.
+- Ältere Versionen widerrufen Freigaben beim Archivieren nicht. Löschen sie einen Fall
+  endgültig, entfernt die Datenbank auch seine Freigaben. Das klappt nicht bei sehr alten
+  Fällen ohne Eintrag in `mandate_meta`. Deshalb den Schritt oben trotzdem ausführen.
 
 ## Datenschutzhinweis für Online-Anfragen
 
@@ -231,6 +231,39 @@ gleich. Der Hinweis gilt nur für dieses Formular.
 Hinweis.** Vorher den Zugriff auf `/anfrage` und `/api/anfrage` sperren, z. B. am Proxy. Nach dem
 Wiederherstellen einer Sicherung gilt der Stand aus der Sicherung: Bitte prüfen, ob die
 richtige Fassung aktiv ist.
+
+## Unterschriften im Fall
+
+Für Empfangsbestätigungen und einzelne Einwilligungen, z. B. eine Entbindung von der
+Schweigepflicht. **Keine qualifizierte elektronische Signatur und kein Identitätsnachweis:
+Die Kanzlei prüft die Identität selbst. Eine Unterschrift gibt Cloud-KI nie frei.**
+
+1. **Texte** (Admin, „Verwaltung"): anlegen, **rechtlich prüfen lassen** und freigeben. Vorlagen
+   für Einwilligungen enthalten nur Platzhalter. Je Einwilligung ein eigener Text. Eine
+   Empfangsbestätigung ist keine Einwilligung. Der Hinweis für Online-Anfragen deckt
+   vielleicht nicht das ganze Mandat ab.
+2. **Code** (Fall → Einwilligungen): Text wählen und Namen eintragen. Der Code gilt 15 Minuten
+   für eine Unterschrift.
+3. **Unterschreiben:** auf einem Tablet oder Handy **ohne Anmeldung** `/unterschrift` öffnen und
+   den Code eingeben, nur aus erlaubten Netzen und möglichst über HTTPS. Nie ein angemeldetes
+   Gerät weitergeben. Dort lässt sich auch der Name eintippen oder der Vorgang ohne
+   Unterschrift beenden.
+
+- Gespeichert werden Name, Art, Titel und genauer Text, Methode, Zeitpunkt, der Nutzer, der den
+  Code erstellt hat, und beim Zeichnen das Bild in Schwarz-Weiß. Druck, Tempo und Bewegung
+  werden nicht gespeichert. Zum Schutz vor Missbrauch hält FEE-Agent IP-Adressen bei falschen
+  Codes kurz im Arbeitsspeicher.
+- **Unterschriften sind personenbezogene Daten.** Nimm sie in den Datenschutzhinweis für das Mandat
+  und in deine Löschregeln auf. Der Hinweis für Online-Anfragen reicht dafür vielleicht nicht.
+  Sie stehen auch im Export (Bild als Base64) und in Sicherungen. Archivieren behält sie,
+  endgültiges Löschen entfernt sie aus der Datenbank, nicht aus vorhandenen Kopien.
+- **Widerruf:** nur bei Einwilligungen und Entbindungen. Er gilt für die Zukunft, der Eintrag bleibt
+  als widerrufen sichtbar. Bei archivierten Fällen muss ein Admin den Fall dafür
+  wiederherstellen. Was praktisch folgt, muss die Kanzlei selbst veranlassen.
+- **Zurück zu einer älteren Version:** Unterschriften sind dort unsichtbar, und Widerrufe lassen
+  sich nicht eintragen. Löscht sie einen Fall, entfernt die Datenbank auch dessen
+  Unterschriften. Ein neuer Fall mit gleichem Namen erbt sie nicht. Die älteren Exporte enthalten
+  sie nicht.
 
 ## Fälle archivieren und löschen
 

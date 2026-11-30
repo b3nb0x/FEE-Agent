@@ -74,6 +74,51 @@ CREATE TABLE IF NOT EXISTS sicherungen(
     bytes INTEGER NOT NULL DEFAULT 0, schluessel TEXT NOT NULL,
     status TEXT NOT NULL, fehler TEXT NOT NULL DEFAULT '',
     geloescht_am INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS unterschrift_texte(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    art TEXT NOT NULL CHECK(art IN ('kenntnis','einwilligung','schweigepflicht')),
+    titel TEXT NOT NULL, text TEXT NOT NULL,
+    erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,
+    freigegeben_von TEXT NOT NULL DEFAULT '', freigegeben_am TEXT NOT NULL DEFAULT '',
+    deaktiviert_am TEXT NOT NULL DEFAULT '');
+CREATE TRIGGER IF NOT EXISTS unterschrift_text_unveraenderlich BEFORE UPDATE ON unterschrift_texte
+    WHEN NEW.id<>OLD.id OR NEW.art<>OLD.art OR NEW.titel<>OLD.titel OR NEW.text<>OLD.text
+      OR NEW.erstellt_von<>OLD.erstellt_von OR NEW.erstellt_am<>OLD.erstellt_am
+      OR (OLD.freigegeben_am<>'' AND (NEW.freigegeben_am<>OLD.freigegeben_am
+                                      OR NEW.freigegeben_von<>OLD.freigegeben_von))
+      OR (OLD.deaktiviert_am<>'' AND NEW.deaktiviert_am<>OLD.deaktiviert_am)
+    BEGIN SELECT RAISE(ABORT, 'Texte sind unveränderlich'); END;
+CREATE TRIGGER IF NOT EXISTS unterschrift_text_nicht_loeschen BEFORE DELETE ON unterschrift_texte
+    BEGIN SELECT RAISE(ABORT, 'Texte sind unveränderlich'); END;
+-- Höchstens ein offener Code je Fall, nur als Hash. Benutzte Codes werden gelöscht.
+CREATE TABLE IF NOT EXISTS unterschrift_codes(
+    mandate TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, text_id INTEGER NOT NULL,
+    name TEXT NOT NULL, bis INTEGER NOT NULL, erstellt_von TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS unterschriften(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mandate TEXT NOT NULL, text_id INTEGER NOT NULL, art TEXT NOT NULL, titel TEXT NOT NULL,
+    text TEXT NOT NULL, name TEXT NOT NULL,
+    methode TEXT NOT NULL CHECK((methode='gezeichnet' AND bild IS NOT NULL)
+                                OR (methode='getippt' AND bild IS NULL)),
+    bild BLOB, unterschrieben_am TEXT NOT NULL, erstellt_von TEXT NOT NULL,
+    widerrufen_am TEXT NOT NULL DEFAULT '', widerrufen_von TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS idx_unterschriften_mandate ON unterschriften(mandate);
+-- Nur ein Widerruf lässt sich eintragen, einmal und nie bei einer Empfangsbestätigung
+CREATE TRIGGER IF NOT EXISTS unterschrift_unveraenderlich BEFORE UPDATE ON unterschriften
+    WHEN OLD.art='kenntnis' OR OLD.widerrufen_am<>'' OR NEW.widerrufen_am=''
+      OR NEW.id<>OLD.id OR NEW.mandate<>OLD.mandate OR NEW.text_id<>OLD.text_id
+      OR NEW.art<>OLD.art OR NEW.titel<>OLD.titel OR NEW.text<>OLD.text OR NEW.name<>OLD.name
+      OR NEW.methode<>OLD.methode OR NEW.bild IS NOT OLD.bild
+      OR NEW.unterschrieben_am<>OLD.unterschrieben_am OR NEW.erstellt_von<>OLD.erstellt_von
+    BEGIN SELECT RAISE(ABORT, 'Unterschriften sind unveränderlich'); END;
+-- Gilt auch, wenn eine ältere Version den Fall löscht, die diese Tabellen nicht kennt.
+-- Sonst könnte ein neuer Fall mit gleichem Namen die Einträge erben.
+CREATE TRIGGER IF NOT EXISTS fall_geloescht AFTER DELETE ON mandate_meta
+    BEGIN
+        DELETE FROM ki_freigaben WHERE mandate=OLD.mandate;
+        DELETE FROM unterschrift_codes WHERE mandate=OLD.mandate;
+        DELETE FROM unterschriften WHERE mandate=OLD.mandate;
+    END;
 CREATE TABLE IF NOT EXISTS datenschutz_fassungen(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL, erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,

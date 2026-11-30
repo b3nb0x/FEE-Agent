@@ -17,6 +17,7 @@ from .api import (
     portal,
     schriftverkehr,
     sicherung,
+    unterschrift,
     verwaltung,
     zugang,
 )
@@ -35,7 +36,8 @@ app.middleware("http")(schutz.guard)
 app.middleware("http")(schutz.sicherheits_header)
 
 for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
-              schriftverkehr, portal, verwaltung, datenschutz, sicherung):
+              schriftverkehr, portal, verwaltung, datenschutz, sicherung,
+              unterschrift):
     app.include_router(modul.router)
 
 
@@ -47,6 +49,11 @@ def index():
 @app.get("/anfrage")
 def anfrage_formular():
     return FileResponse(WEB_DIR / "anfrage.html")
+
+
+@app.get("/unterschrift")
+def unterschrift_seite():
+    return FileResponse(WEB_DIR / "unterschrift.html")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR / "static"))

@@ -18,7 +18,7 @@ from .sicherung import GPG_ZEIT, SicherungsFehler
 MAX_TEXT = 100_000
 CODE_GILT_S = 24 * 3600
 CODE_VERSUCHE = 5
-_ZEICHEN = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # ohne leicht verwechselbare Zeichen
+ZEICHEN = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # ohne leicht verwechselbare Zeichen
 
 
 def vorhanden() -> bool:
@@ -137,7 +137,7 @@ def _hash(code: str, fingerabdruck: str) -> str:
 
 def code_erzeugen(text: str, fingerabdruck: str) -> tuple:
     """(verschlüsselte Nachricht, zu speichernde Angaben). Der Code selbst bleibt geheim."""
-    zeichen = "".join(secrets.choice(_ZEICHEN) for _ in range(20))
+    zeichen = "".join(secrets.choice(ZEICHEN) for _ in range(20))
     code = "-".join(zeichen[i:i + 5] for i in range(0, 20, 5))
     with tempfile.TemporaryDirectory(prefix="fee-code-") as td:
         klar, ziel = Path(td) / "code.txt", Path(td) / "code.asc"

@@ -21,6 +21,9 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | F10 | Anfrageformular aus, bis ein Admin einen Datenschutzhinweis freigibt und die rechtliche Prüfung bestätigt. Platzhalter verhindern die Freigabe | test_datenschutz |
 | F11 | Hinweis vollständig vor dem Absenden zeigen, ohne Einwilligungshaken; bei neuer Fassung Eingaben behalten; gültige Fassung bei der Anfrage speichern, keinen Namen ins Protokoll | test_datenschutz |
 | F12 | Fassungen sind unveränderlich, höchstens eine ist aktiv, auch bei gleichzeitigen Freigaben | test_datenschutz |
+| F13 | Unterschriften im Fall auf einem eigenen, nicht angemeldeten Gerät mit einmaligem Code (15 Minuten); dort nur Kanzlei, Art, Text und Name; Ablehnen so leicht wie Unterschreiben; eingetippter Name als Alternative | test_unterschrift |
+| F14 | Empfang und Einwilligung klar getrennt, je Vorgang ein rechtlich geprüfter, unveränderlicher Text; nur Einwilligungen und Entbindungen sind widerrufbar (für die Zukunft, Nachweis bleibt) | test_unterschrift |
+| F15 | Nur Bild, Textfassung, Name, Methode und Zeitpunkt speichern, keine Bewegungsdaten. Keine qualifizierte elektronische Signatur, kein Identitätsnachweis, nie eine Cloud-Freigabe | test_unterschrift |
 
 ## Fristen und Termine
 | Nr. | Anforderung | Nachweis |

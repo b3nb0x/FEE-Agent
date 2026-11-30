@@ -170,9 +170,11 @@ def test_verwaltung_nur_admin(client, anna):
 
 
 def test_vollstaendige_liste_offener_wege(test_env):
-    """Ohne Anmeldung ist nur die Anfrage-Info neu dazugekommen."""
+    """Nur diese Wege gehen ohne Anmeldung, bei Unterschriften nur mit Code."""
     from feeagent import schutz, server
-    assert set(schutz.OFFEN) == {"/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info"}
+    assert set(schutz.OFFEN) == {"/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info",
+                                 "/unterschrift", "/api/unterschrift/oeffnen",
+                                 "/api/unterschrift/absenden", "/api/unterschrift/beenden"}
     assert schutz.OFFENE_PFADE == ("/portal/", "/static/")
     gast, offen, alle = _gast(), set(), 0
     for pfad, methoden in server.app.openapi()["paths"].items():
@@ -182,9 +184,12 @@ def test_vollstaendige_liste_offener_wege(test_env):
                 offen.add((m, pfad))
     assert alle > 50 and offen == {
         ("get", "/"), ("get", "/anfrage"), ("post", "/api/login"), ("post", "/api/anfrage"),
-        ("get", "/api/anfrage/info"), ("get", "/portal/{token}")}
+        ("get", "/api/anfrage/info"), ("get", "/portal/{token}"), ("get", "/unterschrift"),
+        ("post", "/api/unterschrift/oeffnen"), ("post", "/api/unterschrift/absenden"),
+        ("post", "/api/unterschrift/beenden")}
     for pfad in ("/api/anfrage/info/", "/api/anfrage/infos", "/api/anfrage/info/x",
-                 "/api/datenschutz", "/openapi.json"):
+                 "/api/datenschutz", "/openapi.json", "/unterschrift/", "/api/unterschrift",
+                 "/api/unterschrift/oeffnen/", "/api/unterschrift-texte"):
         assert gast.get(pfad).status_code == 401, pfad
 
 

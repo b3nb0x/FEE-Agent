@@ -16,6 +16,7 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `freigabe.py` | Regeln für KI-Ziele und Cloud-Freigaben. Rechnet nur, ohne Datenbankzugriff |
 | `sicherung.py` | Sicherungen bauen und prüfen, von Hand und per `--pruefen` (ohne FastAPI) |
 | `autosicherung.py`, `schluessel.py`, `sicherungsziel.py` | Zeitplan und Aufbewahrung, öffentlicher GnuPG-Schlüssel, Zugriff auf das NAS |
+| `unterschrift.py` | Codes, Begrenzung der Versuche und Bildprüfung für Unterschriften |
 | `datenschutz.py` | Vorlage und Prüfregeln für den Hinweis am Anfrageformular |
 | `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
 | `schema.py` | Tabellen und Migrationen, nur hinzufügend |
@@ -62,4 +63,10 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 14. **Fehler bei Sicherungen:** nur über `sicherung.meldung()` ausgeben. Der Text eines
     `OSError` enthält Pfade und damit Fallnamen. Die Tabelle `sicherungen` steht nicht im
     Export: Sie enthält Ziel- und Schlüsselangaben, aber keine Kanzleidaten.
-15. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+15. **Unterschriften:** nie mit `ki_freigaben` verbinden. Codes nur als Hash speichern und nur im
+    POST-Body übertragen. Speichern, beenden und archivieren unter `fall_sperre`; Code und
+    Unterschrift in einer Transaktion. Bilder nur über `bild_pruefen()` übernehmen, das sie aus
+    den Bildpunkten neu aufbaut.
+16. **Neue Tabellen mit Falldaten** auch in den Trigger `fall_geloescht` und in
+    `altdaten_entfernen()` aufnehmen: Ältere Versionen löschen sie nicht mit.
+17. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.

@@ -35,6 +35,8 @@ def test_env(tmp_path, monkeypatch):
     from feeagent import server
     from feeagent.api import faelle
     faelle._anfragen.clear()
+    from feeagent import unterschrift
+    unterschrift._versuche.clear()
     client = TestClient(server.app, client=("10.0.0.51", 5))
     return client
 
