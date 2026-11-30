@@ -35,7 +35,7 @@ Dann im Browser öffnen: **http://localhost:8765**
 
 `run.sh` legt beim ersten Start eine virtuelle Python-Umgebung an und installiert FastAPI/uvicorn.
 
-**Modell einbinden** (Tab „Einstellungen"):
+**Modell einbinden** (Seite „Verwaltung"):
 
 | Szenario | Endpoint | Modell |
 |---|---|---|
@@ -46,7 +46,7 @@ Dann im Browser öffnen: **http://localhost:8765**
 **LM Studio** (empfohlen für den lokalen Betrieb):
 1. Modell laden (Register „Chat"): bei 6 GB VRAM ein 7–8B-Modell in **Q4_K_M** (z. B. `Meta-Llama-3.1-8B-Instruct` oder `Mistral-7B-Instruct`)
 2. Register **„Developer"** → **„Start Server"** (Standard-Port 1234)
-3. In der FEE-Agent-GUI (Tab „Einstellungen"): Endpoint `http://localhost:1234/v1` eintragen
+3. In der FEE-Agent-GUI (Seite „Verwaltung"): Endpoint `http://localhost:1234/v1` eintragen
 
 llama.cpp alternativ:
 ```bash
@@ -64,13 +64,23 @@ sudo dnf install tesseract tesseract-langpack-deu poppler-utils libreoffice
 
 Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (doc/docx/odt/rtf), Excel (xls/xlsx/ods → csv).
 
-## Web-GUI
+## Oberfläche
 
-- **Tab „Fälle":** Fälle nach Rechtsgebiet gruppiert, mit Name, Aktenzeichen, Status,
-  Anzahl der Dokumente und offenen Fristen sowie der nächsten Frist. Filter, Anlegen, Archiv.
-- **Tab „Fallbearbeitung":** Bereiche Übersicht, Dokumente, Fristen, KI-Analyse,
-  Schriftverkehr, Abrechnung und Protokoll. Fall wählen → Dokumente hochladen (automatische OCR-Aufnahme) → Anliegen eingeben → der Master-Workflow läuft mit Live-Status je Subagent → Ergebnis
-- **Tab „Einstellungen":** LLM-Endpoint, Modell, API-Key
+- **Fälle:** nach Rechtsgebiet gruppiert, filterbar, mit Status, Zahlen und nächster Frist
+- **Fall:** Übersicht (Akte, Kontakte, Notizen, Portal), Dokumente, Fristen, KI-Analyse,
+  Schriftverkehr, Abrechnung, Protokoll. Jede Seite hat eine eigene Adresse.
+- **KI-Analyse:** läuft im Hintergrund, zeigt jeden Schritt, wird beim Fall gespeichert und
+  lässt sich abbrechen. Bereits gesendete Daten lassen sich dabei nicht zurückholen. Nach
+  einem Neustart gelten laufende Analysen als abgebrochen.
+- **Fristen:** Wiedervorlage und Termine über alle Fälle, Kalenderdatei
+- **Werkzeuge:** RVG-Rechner und Vorlagen
+- **Archiv, Verwaltung** (nur Admin): Wiederherstellen und Löschen, KI-Modell, Kanzleidaten,
+  Nutzer, Sicherung, Protokoll
+- **Mandatsanfrage:** öffentliches Formular unter `/anfrage`, erreichbar nur aus erlaubten Netzen.
+  Vor dem Einsatz eine Datenschutzerklärung ergänzen.
+
+Aufbau: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) · Anforderungen und Nachweise:
+[docs/ANFORDERUNGEN.md](docs/ANFORDERUNGEN.md)
 
 ## Mandate-Speicherort
 
@@ -96,7 +106,7 @@ Jeder Subagent hat eine eigene `SOUL.md` (Mission + Regeln) in `subagents/<name>
 |---|---|---|
 | `feeagent/headroom.py` | headroom | Schwere Jobs (OCR, LibreOffice) laufen nur bei genug freiem RAM, eine nach der anderen, mit Queue und sauberer Fehlermeldung statt Absturz. Status: `GET /api/headroom` |
 | `feeagent/graph.py` | graphify | Mandats-Wissensgraph: extrahiert Normen, Daten, Beträge, Aktenzeichen aus allen Dokumenten-Volltexten – Subagenten erhalten die Graph-Zusammenfassung statt ganzer Dokumente (Token-Ersparnis). `GET /api/mandates/{slug}/graph`, gespeichert als `graph.json` |
-| `feeagent/memory.py` | memory | Sitzungsübergreifendes Mandats-Gedächtnis: Fakten/Fristen als `memory.jsonl`; der Workflow destilliert Subagenten-Ergebnisse automatisch in Memory-Einträge und lädt das Memory beim nächsten Lauf als Kontext. `GET/POST /api/mandates/{slug}/memory` |
+| `feeagent/memory.py` | memory | Sitzungsübergreifendes Mandats-Gedächtnis: Fakten/Fristen als Einträge in der Datenbank; der Workflow destilliert Subagenten-Ergebnisse automatisch in Memory-Einträge und lädt das Memory beim nächsten Lauf als Kontext. `GET/POST /api/mandates/{slug}/memory` |
 
 ## Beziehung zu F.E.E.
 
@@ -109,7 +119,7 @@ Apache License 2.0 (siehe `LICENSE`)
 ## Sicherheit und Grenzen
 
 - **Zugriff:** Das erste Konto wird Admin. Alle weiteren PC-Konten muss ein Admin
-  unter „Benutzer" registrieren. Sitzungen enden nach 12 Stunden.
+  unter „Verwaltung" registrieren. Sitzungen enden nach 12 Stunden.
 - **Nur dieser Rechner:** `FEE_BIND=127.0.0.1 ./run.sh` sperrt den direkten
   Netzwerkzugriff (nicht im Container verwenden).
 - **HTTPS im Netzwerk:** `./tls.sh <LAN-IP>` erzeugt ein selbstsigniertes Zertifikat
@@ -136,7 +146,7 @@ Apache License 2.0 (siehe `LICENSE`)
 - **Recherche:** Das Modell hat keinen Zugriff auf Gesetzes- oder
   Urteilsdatenbanken. Jede Fundstelle selbst prüfen.
 - **Kollisionsprüfung** vergleicht nur eingetragene Kontakte (Mandant/Gegner).
-- **Rechnungen:** Pflichtangaben vorher unter „Einstellungen" (Kanzlei) und im
+- **Rechnungen:** Pflichtangaben vorher unter „Verwaltung" (Kanzlei) und im
   Mandat (Empfänger) speichern. Sie werden in der Rechnung festgeschrieben. Nur
   Deutschland, Zeithonorar, 19 % USt. oder § 19 UStG. Storno, Auslagen, Vorschüsse
   und Auslandsfälle fehlen. Steuerlich und nach § 10 RVG prüfen lassen.
@@ -201,7 +211,7 @@ beschränken und FEE-Agent starten. Das vorab mit Testdaten üben.
 beA läuft über das zertifizierte SAFE/OSCI-Protokoll der BRAK – dafür wird der
 offizielle beA-Client benötigt. FEE-Agent übernimmt die Kanzlei-Seite:
 
-- **Postausgang:** Tab „Fallbearbeitung" → beA → Entwurf anlegen. Liegt als
+- **Postausgang:** Fall → Schriftverkehr → Neuer Entwurf. Liegt als
   JSON+Text in `postausgang/bea-outbox/` des Mandats, bereit für den beA-Client.
 - **Posteingang:** beA-Client legt Nachrichten in `~/bea-inbox/` ab →
   „Posteingang importieren" liest sie als Dokumente ein (inkl. automatischer

@@ -3,6 +3,9 @@
 Jede Anforderung hat eine Nummer. „Nachweis" nennt die Tests (`tests/`) oder sagt,
 was offen ist. Neue Anforderungen hier zuerst eintragen, dann umsetzen.
 
+„Browser" heißt: am 30.11.2026 in Firefox mit erfundenen Daten geprüft (Abläufe, Trennung der
+Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
+
 ## Fälle
 | Nr. | Anforderung | Nachweis |
 |---|---|---|

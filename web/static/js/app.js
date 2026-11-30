@@ -52,6 +52,7 @@ async function zeige() {
   ansicht.abort();
   const a = ansicht = new AbortController();
   dialogeSchliessen();
+  document.title = 'FEE-Agent';  // nie den Namen des vorigen Falls stehen lassen
   inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
   if (!zustand.nutzer) {
     kopf.hidden = true;

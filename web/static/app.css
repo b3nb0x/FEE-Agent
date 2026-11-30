@@ -5,6 +5,7 @@
           --akzent:#8ab8f5; --akzent-text:#0d1520; --rot:#ff8a80; --gruen:#7bd69a; --gelb:#3a3115; }
 }
 * { box-sizing:border-box; }
+a { color:var(--akzent); }
 [hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; }
 :focus-visible { outline:3px solid var(--akzent); outline-offset:2px; }
@@ -34,7 +35,7 @@ label.haken { display:flex; gap:8px; align-items:center; flex:0 0 auto; }
 label.haken input { width:auto; }
 input, select, textarea { width:100%; margin-top:4px; padding:9px; font:inherit; color:var(--text);
          background:var(--bg); border:1px solid var(--rand); border-radius:8px; }
-textarea { min-height:120px; resize:vertical; }
+textarea { min-height:120px; resize:vertical; margin-bottom:10px; }
 button, .knopf { display:inline-block; padding:9px 14px; font:inherit; cursor:pointer; color:var(--text);
          background:var(--flaeche); border:1px solid var(--rand); border-radius:8px; text-decoration:none; }
 button.haupt, .knopf.haupt { background:var(--akzent); border-color:var(--akzent); color:var(--akzent-text); }
