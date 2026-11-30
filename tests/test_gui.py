@@ -1,23 +1,54 @@
-"""GUI ohne Browser: verwendete IDs und Funktionen müssen existieren."""
+"""Oberfläche ohne Browser: Struktur und Sicherheitsregeln aus docs/ARCHITEKTUR.md."""
 import re
-from collections import Counter
+import shutil
+import subprocess
 from pathlib import Path
 
-HTML = (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text(encoding="utf-8")
+import pytest
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+JS = sorted((WEB / "static").rglob("*.js"))
 
 
-def test_ids_vorhanden_und_eindeutig():
-    ids = Counter(re.findall(r'\bid="([\w-]+)"', HTML))
-    assert [i for i, n in ids.items() if n > 1] == []
-    assert set(re.findall(r"\$\('([\w-]+)'\)(?!\s*\+)", HTML)) - set(ids) == set()
+@pytest.mark.parametrize("datei", sorted(WEB.glob("*.html")), ids=lambda p: p.name)
+def test_html_ohne_inline_code_und_fremde_quellen(datei):
+    html = datei.read_text(encoding="utf-8")
+    assert not re.search(r"\son\w+\s*=|<style|\sstyle\s*=|javascript:|https?://", html, re.I)
+    assert not re.search(r"<script(?![^>]*\ssrc=)", html, re.I)
+    for ziel in re.findall(r'(?:src|href)="/static/([^"]+)"', html):
+        assert (WEB / "static" / ziel).is_file(), ziel
 
 
-def test_handler_vorhanden():
-    funktionen = set(re.findall(r"function (\w+)\(", HTML))
-    handler = " ".join(re.findall(r'\bon\w+="([^"]*)"', HTML))
-    aufrufe = set(re.findall(r"(?<![\w.$])([a-z]\w+)\(", handler)) - {"if"}
-    assert aufrufe and aufrufe - funktionen == set()
+@pytest.mark.parametrize("datei", JS, ids=lambda p: p.name)
+def test_js_baut_nie_html_aus_text(datei):
+    """h() erzeugt nur Textknoten; damit kann Fremdinhalt nie Code werden."""
+    js = datei.read_text(encoding="utf-8")
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|"
+                         r"new Function|srcdoc|DOMParser|localStorage|sessionStorage", js)
+    assert not re.search(r"\bstyle\s*:(?!\s*'currency')|\.style\b|cssText", js)  # von der CSP gesperrt
+    for ziel in re.findall(r"from '(\.[^']+)'", js):
+        assert (datei.parent / ziel).resolve().is_file(), ziel
 
 
-def test_analyse_startet_nicht_automatisch():
-    assert re.search(r'id="a-auto"(?![^>]*checked)', HTML)
+@pytest.mark.parametrize("datei", JS, ids=lambda p: p.name)
+def test_js_importe_existieren(datei):
+    """Jeder importierte Name muss im Zielmodul exportiert sein."""
+    js = datei.read_text(encoding="utf-8")
+    for namen, ziel in re.findall(r"import \{([^}]+)\} from '([^']+)'", js):
+        quelle = (datei.parent / ziel).read_text(encoding="utf-8")
+        exporte = set(re.findall(r"export (?:async )?(?:const|let|function) (\w+)", quelle))
+        for name in (n.strip() for n in namen.split(",") if n.strip()):
+            assert name in exporte, f"{name} fehlt in {ziel}"
+            assert len(re.findall(rf"\b{name}\b", js)) > 1, f"{name} wird nicht benutzt"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
+@pytest.mark.parametrize("datei", JS, ids=lambda p: p.name)
+def test_js_syntax(datei):
+    subprocess.run(["node", "--input-type=module", "--check"], check=True,
+                   input=datei.read_bytes(), capture_output=True)
+
+
+def test_analyse_startet_nie_automatisch():
+    """Nur der KI-Bereich darf Analysen starten, nie Upload, Start oder Seitenwechsel."""
+    assert [p.name for p in JS if "'analysen'" in p.read_text(encoding="utf-8")] in ([], ["ki.js"])

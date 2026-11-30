@@ -1,1 +1,79 @@
+:root { --bg:#f5f6f8; --flaeche:#fff; --rand:#d5dae1; --text:#1b2430; --leise:#566273;
+        --akzent:#1f4e8c; --akzent-text:#fff; --rot:#b3261e; --gruen:#1b6e3c; --gelb:#fff4d6; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#11161d; --flaeche:#1a212b; --rand:#364150; --text:#e8edf3; --leise:#a3b0c0;
+          --akzent:#8ab8f5; --akzent-text:#0d1520; --rot:#ff8a80; --gruen:#7bd69a; --gelb:#3a3115; }
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; }
+:focus-visible { outline:3px solid var(--akzent); outline-offset:2px; }
+main:focus { outline:none; }
+.sprunglink { position:absolute; left:-999px; }
+.sprunglink:focus { left:8px; top:8px; padding:8px; background:var(--flaeche); z-index:20; }
 
+header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 20px;
+         background:var(--flaeche); border-bottom:1px solid var(--rand); }
+header strong { font-size:18px; }
+header nav { display:flex; flex-wrap:wrap; gap:4px; flex:1; }
+header nav a, .reiter a { padding:8px 12px; border-radius:8px; color:var(--text); text-decoration:none; }
+header nav a[aria-current], .reiter a[aria-current] { background:var(--akzent); color:var(--akzent-text); }
+header form input { width:200px; }
+main { max-width:1200px; margin:0 auto; padding:20px; }
+h1 { font-size:24px; margin:0 0 4px; overflow-wrap:anywhere; }
+h2 { font-size:18px; margin:0 0 12px; }
+
+.karte { background:var(--flaeche); border:1px solid var(--rand); border-radius:12px;
+         padding:18px; margin:0 0 18px; overflow-x:auto; }
+.karte.schmal { max-width:420px; margin:8vh auto; }
+.zeile { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px; }
+.zeile > label { flex:1 1 180px; }
+.rechts { margin-left:auto; }
+label { display:block; color:var(--leise); font-size:14px; }
+label.haken { display:flex; gap:8px; align-items:center; flex:0 0 auto; }
+label.haken input { width:auto; }
+input, select, textarea { width:100%; margin-top:4px; padding:9px; font:inherit; color:var(--text);
+         background:var(--bg); border:1px solid var(--rand); border-radius:8px; }
+textarea { min-height:120px; resize:vertical; }
+button, .knopf { display:inline-block; padding:9px 14px; font:inherit; cursor:pointer; color:var(--text);
+         background:var(--flaeche); border:1px solid var(--rand); border-radius:8px; text-decoration:none; }
+button.haupt, .knopf.haupt { background:var(--akzent); border-color:var(--akzent); color:var(--akzent-text); }
+button.gefahr { color:var(--rot); border-color:var(--rot); }
+button:disabled { opacity:.5; cursor:not-allowed; }
+.knoepfe { display:flex; flex-wrap:wrap; gap:6px; }
+
+table { width:100%; border-collapse:collapse; }
+th, td { padding:9px 8px; text-align:left; vertical-align:top; border-bottom:1px solid var(--rand);
+         overflow-wrap:anywhere; }
+th { color:var(--leise); font-size:13px; }
+.zahl { text-align:right; white-space:nowrap; }
+.leise { color:var(--leise); font-size:14px; }
+.rot { color:var(--rot); font-weight:600; }
+.gruen { color:var(--gruen); }
+.marke { padding:2px 8px; border:1px solid var(--rand); border-radius:20px; font-size:13px; white-space:nowrap; }
+.warnung { background:var(--gelb); border:1px solid var(--rand); border-radius:8px; padding:12px; margin:0 0 14px; }
+details > summary { cursor:pointer; padding:10px 0; font-weight:600; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:60vh; overflow-y:auto; margin:0; font:15px/1.5 system-ui,sans-serif; }
+.reiter { display:flex; gap:4px; overflow-x:auto; margin:14px 0; padding:4px;
+          background:var(--flaeche); border:1px solid var(--rand); border-radius:10px; }
+.reiter a { white-space:nowrap; }
+
+dialog { width:min(560px,94vw); color:var(--text); background:var(--flaeche);
+         border:1px solid var(--rand); border-radius:12px; padding:20px; }
+dialog::backdrop { background:rgba(0,0,0,.5); }
+dialog label { margin-bottom:12px; }
+dialog p { white-space:pre-line; }
+#meldungen { position:fixed; right:16px; bottom:16px; z-index:30; width:min(400px,90vw); }
+.meldung { margin-top:8px; padding:12px; background:var(--flaeche); border:2px solid var(--gruen);
+           border-radius:8px; overflow-wrap:anywhere; }
+.meldung.fehler { border-color:var(--rot); }
+
+@media (max-width:700px) {
+  main { padding:12px; }
+  header { padding:10px 12px; }
+  header form, header form input { width:100%; }
+  /* Tabellen als Karten: auf dem Handy kein seitliches Scrollen */
+  table.karten thead { display:none; }
+  table.karten tr { display:block; padding:8px 0; border-bottom:1px solid var(--rand); }
+  table.karten td { display:block; border:0; padding:3px 0; text-align:left; }
+}

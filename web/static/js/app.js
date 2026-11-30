@@ -1,0 +1,100 @@
+// Start, Navigation und Seitenwechsel. Jede Seite hat eine eigene Adresse (#/…).
+import { dialogeSchliessen, entwuerfe, formular, frage, h, istAdmin, knopf, lesen,
+  meldeFehler, senden, zustand } from './kern.js';
+import anmeldung from './seiten/anmeldung.js';
+import archiv from './seiten/archiv.js';
+import faelle from './seiten/faelle.js';
+
+// Adresse → [Seite, Name in der Navigation, nur Admin]
+const SEITEN = {
+  faelle: [faelle, 'Fälle'],
+  archiv: [archiv, 'Archiv', true],
+};
+
+const kopf = document.getElementById('kopf');
+const inhalt = document.getElementById('inhalt');
+let ansicht = new AbortController();
+let letzterNutzer = null;
+
+function zeigeKopf(aktiv) {
+  kopf.hidden = false;
+  kopf.replaceChildren(
+    h('strong', {}, 'FEE-Agent'),
+    h('nav', { 'aria-label': 'Hauptmenü' }, Object.entries(SEITEN)
+      .filter(([, [, name, admin]]) => name && (!admin || istAdmin()))
+      .map(([k, [, name]]) => h('a', { href: '#/' + k, 'aria-current': k === aktiv && 'page' }, name))),
+    SEITEN.suche ? formular({ role: 'search' }, d => {
+      if (d.q.trim()) location.hash = '#/suche/' + encodeURIComponent(d.q.trim());
+    }, h('input', { name: 'q', type: 'search', placeholder: 'Alle Fälle durchsuchen',
+      'aria-label': 'Alle Fälle durchsuchen' })) : '',
+    h('span', { class: 'leise' }, `${zustand.nutzer.user} (${zustand.nutzer.role})`),
+    knopf('Abmelden', async () => {
+      if (entwuerfe.size && !await frage('Abmelden',
+        'Es gibt nicht gespeicherte Texte. Sie gehen verloren.', 'Trotzdem abmelden')) return;
+      entwuerfe.clear();
+      await senden('/api/logout');
+      location.reload();  // auch im Arbeitsspeicher nichts zurücklassen
+    }));
+}
+
+async function zeige() {
+  // Alte Ansicht zuerst vollständig beenden: Sie darf nichts mehr anzeigen
+  ansicht.abort();
+  const a = ansicht = new AbortController();
+  dialogeSchliessen();
+  inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
+  if (!zustand.nutzer) {
+    kopf.hidden = true;
+    kopf.replaceChildren();
+    inhalt.replaceChildren(anmeldung(angemeldet));
+    return;
+  }
+  let teile;
+  try { teile = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
+  catch { teile = []; }
+  const name = Object.hasOwn(SEITEN, teile[0]) ? teile[0] : 'faelle';
+  const [seite, , nurAdmin] = SEITEN[name];
+  zeigeKopf(name === 'fall' ? 'faelle' : name);
+  try {
+    if (nurAdmin && !istAdmin()) throw new Error('Dafür sind Admin-Rechte erforderlich.');
+    const el = await seite({
+      teile: teile.slice(1),
+      signal: a.signal,
+      lesen: url => lesen(url, a.signal),
+      neu: () => { if (!a.signal.aborted) zeige(); },
+      aktiv: () => !a.signal.aborted,
+    });
+    if (a.signal.aborted) return;
+    inhalt.replaceChildren(el);
+    document.title = `${el.querySelector('h1')?.textContent || 'FEE-Agent'} – FEE-Agent`;
+  } catch (e) {
+    if (a.signal.aborted) return;
+    meldeFehler(e);
+    inhalt.replaceChildren(h('section', { class: 'karte' }, h('h1', {}, 'Das hat nicht geklappt'),
+      h('p', {}, e.message), knopf('Erneut versuchen', zeige)));
+  }
+}
+
+function angemeldet(nutzer) {
+  if (letzterNutzer && letzterNutzer !== nutzer.user) entwuerfe.clear();
+  letzterNutzer = nutzer.user;
+  zustand.nutzer = nutzer;
+  zeige();
+}
+
+zustand.abgemeldet = () => {
+  if (!zustand.nutzer) return;
+  zustand.nutzer = null;
+  zeige();
+};
+
+window.addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#/')) return;  // Sprunglink
+  zeige();
+  inhalt.focus();
+});
+window.addEventListener('unhandledrejection', e => { meldeFehler(e.reason); e.preventDefault(); });
+
+const r = await fetch('/api/me').catch(() => null);
+if (r?.ok) angemeldet(await r.json());
+else zeige();

@@ -1,0 +1,41 @@
+// Archiv: wiederherstellen oder endgültig löschen (nur Admin)
+import { datum, dialog, entwuerfe, feld, h, karte, knopf, melde, pfad, senden, tabelle } from '../kern.js';
+
+async function loeschen(a, ctx) {
+  let kennung;
+  const ok = await dialog('Fall endgültig löschen', [
+    h('div', { class: 'warnung' }, h('strong', {}, 'Das lässt sich nicht rückgängig machen. '),
+      'Gelöscht werden alle Dokumente, Fristen, Notizen, Kontakte, Termine, Zeiten und Analysen. '
+      + 'Kopien in Sicherungen, im beA-Posteingang, in Paperless und beim KI-Anbieter bleiben bestehen.'),
+    h('p', { class: 'leise' }, 'Handakten: 6 Jahre ab Ende des Jahres, in dem der Auftrag endete '
+      + `(§ 50 BRAO). Richtwert ab der Archivierung: ${datum(a.richtwert)}. Fälle mit Rechnungen sind `
+      + '8 Jahre ab Ende des Rechnungsjahres gesperrt. Weitere Pflichten selbst prüfen.'),
+    feld('Grund', 'grund', { required: true, optionen: [['', 'Bitte wählen'],
+      ['test', 'Test- oder Fehlanlage (kein echtes Mandat)'],
+      ['geprueft', 'Aufbewahrungspflichten geprüft, keine steht entgegen']] }),
+    feld(`Zur Bestätigung den Kurznamen „${a.slug}" eintippen`, 'bestaetigung',
+      { required: true, autocomplete: 'off' }),
+  ], { ok: 'Endgültig löschen', klasse: 'gefahr',
+    pruefe: async d => { ({ kennung } = await senden(pfad('archiv', a.name), d, 'DELETE')); } });
+  if (!ok) return;
+  entwuerfe.delete(a.slug);
+  melde(`Fall gelöscht. Kennung im Protokoll: ${kennung}`);
+  ctx.neu();
+}
+
+export default async function archiv(ctx) {
+  const alle = await ctx.lesen('/api/archiv');
+  return h('div', {}, h('h1', {}, 'Archiv'),
+    h('p', { class: 'leise' }, 'Archivierte Fälle bleiben vollständig erhalten, bis du sie endgültig löschst.'),
+    karte('', tabelle(['Fall', 'Archiviert am', ''], alle.map(a => [
+      [h('strong', {}, a.anzeigename), h('div', { class: 'leise' }, a.slug)],
+      datum(a.datum),
+      h('div', { class: 'knoepfe' },
+        knopf('Wiederherstellen', async () => {
+          await senden(pfad('archiv', a.name, 'wiederherstellen'));
+          melde(`„${a.anzeigename}" wiederhergestellt`);
+          ctx.neu();
+        }),
+        knopf('Endgültig löschen', () => loeschen(a, ctx), 'gefahr')),
+    ]), 'Das Archiv ist leer.')));
+}
