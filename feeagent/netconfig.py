@@ -4,30 +4,33 @@ Beim Start wird das lokale Interface ermittelt (IP + Subnetz). Der Server
 bindet an alle Interfaces, die Middleware lässt nur Clients aus den
 vertrauten Netzen zu. Default: erkanntes /24 + Docker-Bridge-Bereiche
 (172.16.0.0/12, 192.168.0.0/16 – Container-NAT-Adressen).
-Zusätzlich per Env: FEE_TRUSTED_NETS="10.0.0.0/24,192.168.1.0/24".
+Zusätzlich per Env: FEE_TRUSTED_NETS="10.0.0.0/24,192.168.1.0/24"
+(ohne Maske gilt /24).
 """
+import ipaddress
 import os
 import socket
 
 _PREFIX_LEN = 24
-_DOCKER_NETS = ("172.16.", "172.17.", "172.18.", "172.19.", "172.20.",
-                "172.21.", "172.22.", "172.23.", "172.24.", "172.25.",
-                "172.26.", "172.27.", "172.28.", "172.29.", "172.30.", "172.31.",
-                "192.168.")
+_DOCKER_NETS = ("172.16.0.0/12", "192.168.0.0/16")
 
 
-def _trusted_prefixes(subnetz_ip: str) -> list:
-    """Präfixe, die erlaubt sind: erkanntes Netz + Docker + Env-Liste."""
-    base = subnetz_ip.rsplit(".", 1)[0] + "."
-    prefixes = [base] + [p for p in _DOCKER_NETS]
-    extra = os.environ.get("FEE_TRUSTED_NETS", "")
-    for eintrag in extra.split(","):
-        eintrag = eintrag.strip()
-        if eintrag:
-            # "10.1.2.0/24" → Präfix "10.1.2." ; "10.1.2.3" → "10.1.2."
-            net = eintrag.split("/")[0]
-            prefixes.append(net.rsplit(".", 1)[0] + ".")
-    return prefixes
+def _netz(eintrag: str):
+    if "/" not in eintrag:
+        eintrag += f"/{_PREFIX_LEN}"
+    return ipaddress.ip_network(eintrag, strict=False)
+
+
+def _trusted_nets(subnetz_ip: str) -> list:
+    """Erlaubte Netze: erkanntes Netz + Docker + Env-Liste."""
+    netze = [_netz(subnetz_ip)] + [_netz(n) for n in _DOCKER_NETS]
+    for eintrag in os.environ.get("FEE_TRUSTED_NETS", "").split(","):
+        if eintrag.strip():
+            try:
+                netze.append(_netz(eintrag.strip()))
+            except ValueError:
+                pass  # ungültiger Eintrag gibt kein Netz frei
+    return netze
 
 
 def lan_info() -> dict:
@@ -42,10 +45,12 @@ def lan_info() -> dict:
         ip = env_ip or "127.0.0.1"
     finally:
         s.close()
-    return {"ip": ip, "subnetz": ip.rsplit(".", 1)[0] + ".0/" + str(_PREFIX_LEN)}
+    return {"ip": ip, "subnetz": str(_netz(ip))}
 
 
 def client_allowed(client_ip: str, subnetz_ip: str) -> bool:
-    if client_ip.startswith("127."):
-        return True
-    return any(client_ip.startswith(p) for p in _trusted_prefixes(subnetz_ip))
+    try:
+        ip = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return False
+    return ip.is_loopback or any(ip in n for n in _trusted_nets(subnetz_ip))

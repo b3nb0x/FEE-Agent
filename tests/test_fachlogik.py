@@ -53,10 +53,10 @@ def test_rvg_gebuehren(client):
     r = client.post("/api/rvg", json={"streitwert": 10000, "satz": 1.3, "ust": True})
     assert r.status_code == 200
     j = r.json()
-    assert j["stufe"] == 1947 and j["betrag"] == 2531.10
-    assert j["betrag_inkl_ust"] == 3012.01
+    assert j["stufe"] == 652 and j["betrag"] == 847.60
+    assert j["betrag_inkl_ust"] == 1008.64
     assert client.post("/api/rvg",
-                       json={"streitwert": 10_000_000, "satz": 1.3}).status_code == 400
+                       json={"streitwert": 30_000_001, "satz": 1.3}).status_code == 400
 
 
 def test_vorlagen(client):
@@ -236,7 +236,8 @@ def test_kollision_und_vorfrist_und_suche_export(client, tmp_path):
     # Kollision: gleicher Gegner im anderen Mandat
     r = client.post("/api/mandates/neu/kontakte",
                     json={"rolle": "gegner", "name": "Muster GmbH"})
-    assert r.json()["kollision"] == [{"mandate": "alt", "gegner": "Muster GmbH"}]
+    assert r.json()["kollision"] == [
+        {"mandate": "alt", "name": "Muster GmbH", "rolle": "gegner"}]
     # Vorfrist: Frist + 7 Tage vorher automatisch
     client.post("/api/mandates/neu/fristen",
                 json={"datum": "2027-03-15", "text": "Klage", "vorfrist_tage": 7})
@@ -270,7 +271,7 @@ def test_audit_anfrage_xrechnung(client, test_env):
     client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "", "api_key": "", "stundensatz": "100"})
     rid = client.post("/api/mandates/tf/rechnungen").json()["id"]
     x = client.get(f"/api/mandates/tf/rechnungen/{rid}/xrechnung")
-    assert x.status_code == 200 and "CrossIndustryInvoice" in x.text
+    assert x.status_code == 200 and "RechnungsEntwurf" in x.text
     assert "Mandant X" in x.text
 
 
@@ -285,12 +286,15 @@ def test_diktat_ohne_whisper_klare_meldung(client, tmp_path):
     assert r.status_code == 422 and "whisper" in r.json()["fehler"]
 
 
-def test_docker_env_simulation(tmp_path, monkeypatch):
-    """Container-Env: FEE_MANDATE_DIR auf Volume – Server startet, Daten landen dort."""
-    import importlib, os
-    import feeagent.agent as agent
-    monkeypatch.setenv("FEE_MANDATE_DIR", str(tmp_path / "data" / "mandate"))
-    importlib.reload(agent)
-    assert str(agent.MANDATE_DIR) == str(tmp_path / "data" / "mandate")
-    p = agent.create_mandate("nas-test", "NAS Test")
+def test_docker_env_simulation(tmp_path):
+    """Container-Env: Mandate UND Datenbank müssen im Volume liegen."""
+    import os
+    import subprocess
+    env = {**os.environ, "FEE_MANDATE_DIR": str(tmp_path / "data" / "mandate"),
+           "FEE_DB_PATH": str(tmp_path / "data" / "db" / "feeagent.db")}
+    subprocess.run([sys.executable, "-c",
+                    "from feeagent import agent, db; db.init(); "
+                    "agent.create_mandate('nas-test', 'NAS Test')"],
+                   env=env, cwd=Path(__file__).resolve().parent.parent, check=True)
     assert (tmp_path / "data" / "mandate" / "nas-test" / "MANDAT.md").exists()
+    assert (tmp_path / "data" / "db" / "feeagent.db").exists()

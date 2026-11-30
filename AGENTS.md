@@ -16,8 +16,9 @@ FEE-Agent/
 │   ├── darstellung/      # Rechtliche Darstellung (Berichte, Schriftsätze)
 │   ├── dokumente/        # Dokumenten-Aufnahme & OCR
 │   └── mandant/          # Mandatsverwaltung & Registry
-├── config/               # Hermes-Delegations-Konfiguration (Beispiele)
-└── install.sh            # Installation (FEE-Agent + F.E.E.-Basis)
+├── feeagent/             # Server und Fachlogik (Python)
+├── web/                  # Web-GUI
+└── run.sh                # Start
 ```
 
 ## Subagenten-Übersicht
@@ -34,15 +35,11 @@ FEE-Agent/
 
 ## Integration mit Hermes
 
-Hermes unterstützt Subagenten nativ (`delegate_task`). Zwei Betriebsarten (siehe `config/`):
+Hermes unterstützt Subagenten nativ (`delegate_task`). Zwei Betriebsarten:
 
-1. **Profil-Routen (empfohlen):** Jeder Subagent ist ein Hermes-Profil mit eigener SOUL.md (aus `subagents/<name>/SOUL.md`) – so erbt jeder Subagent seine Spezialisierung. Konfiguration: `config/hermes-profile-routes.yaml`.
+1. **Profil-Routen (empfohlen):** Jeder Subagent ist ein Hermes-Profil mit eigener SOUL.md (aus `subagents/<name>/SOUL.md`) – so erbt jeder Subagent seine Spezialisierung.
 2. **Einfach:** Master delegiert Aufgaben mit vollem Kontext und hängt die Subagenten-SOUL als Auftrag bei.
 
 ## Installation
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/b3nb0x/FEE-Agent/main/install.sh | sh
-```
-
-Der Installer installiert FEE-Agent **und** die F.E.E.-Basis (Skills, Memory, Security) in alle erkannten Agenten.
+Siehe `README.md` („Installation & Start").

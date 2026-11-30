@@ -5,6 +5,7 @@ gesetzliche Fristen ("innerhalb von 2 Wochen ab Zugang") bezogen auf das
 Dokumentdatum (E-Mail-Datum bzw. Upload-Datum).
 """
 import re
+from calendar import monthrange
 from datetime import date, timedelta
 
 RE_DATUM_DE = re.compile(
@@ -13,35 +14,51 @@ RE_DATUM_DE = re.compile(
 RE_DATUM_ISO = re.compile(
     r"\b(?:bis\s+(?:zum\s+)?|zum\s+|spätestens\s+(?:am\s+)?|Frist:?\s*(?:bis\s+)?|"
     r"innerhalb\s+von\s+)?(20\d{2})-(\d{2})-(\d{2})\b", re.I)
+_ZAHLWORT = {"ein": 1, "eine": 1, "einem": 1, "einen": 1, "einer": 1, "eines": 1,
+             "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7,
+             "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12}
 RE_RELATIV = re.compile(
-    r"(?:innerhalb\s+(?:von\s+)?|binnen\s+(?:von\s+)?|nach\s+)"
-    r"(\d{1,3})\s+(Tag(?:en)?|Woche(?:n)?|Monat(?:en)?|Jahr(?:en)?)",
-    re.I)
+    r"\b(?:(?:innerhalb|binnen)(?:\s+von)?(?:\s+einer\s+Frist\s+von)?|Frist\s+von|nach)\s+"
+    r"(\d{1,3}|" + "|".join(sorted(_ZAHLWORT, key=len, reverse=True)) + r")\s+"
+    r"(Tag|Woche|Monat|Jahr)(?:e[ns]?|n|s)?\b", re.I)
 
 MONAT = {"januar":1,"februar":2,"märz":3,"maerz":3,"april":4,"mai":5,"juni":6,
          "juli":7,"august":8,"september":9,"oktober":10,"november":11,"dezember":12}
 RE_DATUM_TEXT = re.compile(
-    r"\b(\d{1,2})\.\s*(?:" + "|".join(MONAT) + r")\s+(20\d{2})\b", re.I)
+    r"\b(\d{1,2})\.\s*(" + "|".join(MONAT) + r")\s+(20\d{2})\b", re.I)
 
-_EINHEIT = {"tag":1, "tage":1, "tagen":1,
-             "woche":7, "wochen":7,
-             "monat":30, "monate":30, "monaten":30,
-             "jahr":365, "jahre":365, "jahren":365}
+
+def _daten(text: str) -> list:
+    """Alle gültigen Kalenderdaten: [(Match, date)]."""
+    out = []
+    for rx, lesen in (
+            (RE_DATUM_DE, lambda m: (m[3], m[2], m[1])),
+            (RE_DATUM_ISO, lambda m: (m[1], m[2], m[3])),
+            (RE_DATUM_TEXT, lambda m: (m[3], MONAT[m[2].lower()], m[1]))):
+        for m in rx.finditer(text):
+            try:
+                out.append((m, date(*map(int, lesen(m)))))
+            except ValueError:
+                continue
+    return out
 
 
 def _quelle_datum(text: str, fallback: date) -> date:
     """Erstes Datum im Text als Dokumentdatum (heuristisch), sonst fallback."""
-    for m in RE_DATUM_DE.finditer(text):
-        try:
-            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-        except ValueError:
-            continue
-    for m in RE_DATUM_ISO.finditer(text):
-        try:
-            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        except ValueError:
-            continue
-    return fallback
+    return min(_daten(text), key=lambda t: t[0].start(), default=(None, fallback))[1]
+
+
+def _frist_ende(start: date, zahl: int, einheit: str) -> date:
+    """Fristende nach §§ 187 Abs. 1, 188 BGB.
+
+    § 193 BGB (Wochenende/Feiertag) verschiebt bewusst nicht: gilt nicht für
+    jede Frist und hängt vom Ort ab – das frühere Datum ist das sichere.
+    """
+    if einheit in ("tag", "woche"):
+        return start + timedelta(days=zahl * (7 if einheit == "woche" else 1))
+    monate = start.year * 12 + start.month - 1 + zahl * (12 if einheit == "jahr" else 1)
+    jahr, monat = monate // 12, monate % 12 + 1
+    return date(jahr, monat, min(start.day, monthrange(jahr, monat)[1]))
 
 
 def extrahieren(text: str, quell_datum: date | None = None) -> list:
@@ -61,32 +78,12 @@ def extrahieren(text: str, quell_datum: date | None = None) -> list:
         gesehene.add(d)
         out.append({"datum": d.isoformat(), "text": kontext.strip()[:300]})
 
-    for m in RE_DATUM_DE.finditer(text):
-        try:
-            _add(date(int(m.group(3)), int(m.group(2)), int(m.group(1))),
-                 text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
-        except ValueError:
-            pass
-    for m in RE_DATUM_ISO.finditer(text):
-        try:
-            _add(date(int(m.group(1)), int(m.group(2)), int(m.group(3))),
-                 text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
-        except ValueError:
-            pass
-    for m in RE_DATUM_TEXT.finditer(text):
-        try:
-            monat = MONAT.get(m.group(2).lower())
-            if monat is None:
-                continue
-            _add(date(int(m.group(3)), monat, int(m.group(1))),
-                 text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
-        except ValueError:
-            pass
+    for m, d in _daten(text):
+        _add(d, text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
     RE_ZUGANG = re.compile(r"(?:Zugang|Datum|Erhalt|bekannt)[:\s]*(\d{1,2})\.(\d{1,2})\.(\d{4})", re.I)
     for m in RE_RELATIV.finditer(text):
-        zahl, einheit = int(m.group(1)), m.group(2).lower()
-        tage = zahl * _EINHEIT.get(einheit, 0)
-        if not tage:
+        zahl = _ZAHLWORT.get(m.group(1).lower()) or int(m.group(1))
+        if not zahl:
             continue
         # Basis: Datum nach "ab Zugang:" im Umfeld, sonst Dokumentdatum
         umfeld = text[m.end():m.end()+40]
@@ -98,25 +95,27 @@ def extrahieren(text: str, quell_datum: date | None = None) -> list:
                 b = basis
         else:
             b = basis
-        _add(b + timedelta(days=tage),
-             text[max(0, m.start() - 60):m.end() + 60].replace("\n", " "))
+        _add(_frist_ende(b, zahl, m.group(2).lower()),
+             text[max(0, m.start() - 60):m.end() + 60].replace("\n", " ").strip()
+             + f" [berechnet ab {b:%d.%m.%Y} – Zustellung prüfen]")
     return out
 
 
 def auto_eintragen(mandate_dir, slug: str, db_mod) -> int:
     """Alle Dokument-Volltexte des Mandats scannen, neue Fristen in die DB.
     Rückgabe: Anzahl neuer Fristen."""
-    from datetime import date as _d
     dok = mandate_dir / "dokumente"
     if not dok.exists():
         return 0
     neu = 0
     for txt in sorted(dok.glob("*.txt")) + sorted(dok.glob("*.csv")):
         try:
-            text = txt.read_text(encoding="utf-8", errors="replace")[:50000]
+            text = txt.read_text(encoding="utf-8", errors="replace")
+            # Dateidatum statt heute: sonst wandern Fristen bei jedem Scan
+            stand = date.fromtimestamp(txt.stat().st_mtime)
         except Exception:  # noqa: BLE001
             continue
-        for f in extrahieren(text, _d.today()):
+        for f in extrahieren(text, stand):
             r = db_mod.add_frist(slug, f["datum"], "auto: " + f["text"][:450])
             if not r.get("duplikat"):
                 neu += 1

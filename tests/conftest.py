@@ -1,6 +1,15 @@
 """FEE-Agent Test-Fixtures: isolierte DB + Mandatsverzeichnis + PAM-Mock."""
+import os
 import sys
+import tempfile
 from pathlib import Path
+
+# Vor jedem feeagent-Import: Tests dürfen nie echte Kanzleidaten berühren
+_TMP = tempfile.TemporaryDirectory(prefix="fee-test-")
+os.environ["HOME"] = _TMP.name
+os.environ["FEE_DB_PATH"] = _TMP.name + "/feeagent.db"
+os.environ["FEE_MANDATE_DIR"] = _TMP.name + "/mandate"
+os.environ["FEE_HOST_IP"] = "10.0.0.119"  # unabhängig vom Netz des Rechners
 
 import pytest
 
@@ -13,11 +22,14 @@ def test_env(tmp_path, monkeypatch):
     import feeagent.agent as agent
     import feeagent.auth as auth
 
-    db.DB_PATH = tmp_path / "feeagent.db"
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "feeagent.db")
     db.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    agent.MANDATE_DIR = tmp_path / "mandate"
+    monkeypatch.setattr(agent, "MANDATE_DIR", tmp_path / "mandate")
     agent.MANDATE_DIR.mkdir()
     monkeypatch.setattr(auth, "pam_check", lambda u, p: u == "b3n" and p == "test")
+
+    auth.SESSIONS.clear()
+    auth._fehlversuche.clear()
 
     from fastapi.testclient import TestClient
     from feeagent import server

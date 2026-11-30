@@ -128,11 +128,13 @@
         <div><label class="hint">Streitwert (€)</label><input id="rv-wert" placeholder="z. B. 10000"></div>
         <div><label class="hint">Gebühr</label>
           <select id="rv-geb">
-            <option value="1.3">Geschäftsgebühr (1,3)</option>
-            <option value="1.0">Einigungsgebühr (1,0)</option>
-            <option value="1.2">Terminsgebühr (1,2)</option>
-            <option value="0.2">Erhöhung Terminsgebühr (0,2)</option>
-            <option value="1.6">Revisionsgebühr (1,6)</option>
+            <option value="1.3">Geschäftsgebühr, Nr. 2300 VV (1,3; Rahmen 0,5–2,5)</option>
+            <option value="1.3">Verfahrensgebühr 1. Instanz, Nr. 3100 VV (1,3)</option>
+            <option value="1.2">Terminsgebühr 1. Instanz, Nr. 3104 VV (1,2)</option>
+            <option value="1.5">Einigungsgebühr, Nr. 1000 VV (1,5)</option>
+            <option value="1.0">Einigungsgebühr bei anhängigem Verfahren, Nr. 1003 VV (1,0)</option>
+            <option value="1.6">Verfahrensgebühr Revision, Nr. 3206 VV (1,6)</option>
+            <option value="2.3">Verfahrensgebühr Revision (BGH-Anwalt), Nr. 3208 VV (2,3)</option>
           </select></div>
         <div style="flex:0;align-self:flex-end"><label class="hint"><input type="checkbox" id="rv-ust"> +19 % USt</label></div>
         <div style="flex:0;align-self:flex-end"><button class="btn" onclick="rvgBerechnen()">Berechnen</button></div>
@@ -360,13 +362,13 @@ const api = (p, o) => fetch(p, o).then(r => {
 });
 let ME = {user:'', role:''};
 
-function showTab(t){
+function showTab(t, slug){
   ['mandate','arbeit','benutzer','einst'].forEach(x=>{
     $('tab-'+x).classList.toggle('hidden', x!==t);
     $('nav-'+x).classList.toggle('active', x===t);
   });
-  if(t==='mandate') loadMandates();
-  if(t==='arbeit') loadMandateSelect();
+  if(t==='mandate'){ loadMandates(); loadWiedervorlage(); }
+  if(t==='arbeit') return loadMandateSelect(slug);
   if(t==='benutzer') loadUsers();
   if(t==='einst') loadSettings();
 }
@@ -383,15 +385,14 @@ async function doLogin(){
 
 async function logout(){
   await fetch('/api/logout', {method:'POST'});
-  ME = {user:'', role:''};
-  $('overlay').classList.remove('hidden');
+  location.reload();  // keine Mandatsdaten des Vorgängers im Browser lassen
 }
 
 function initUser(j){
   ME = j; $('who').textContent = j.user + ' (' + j.role + ')';
   $('nav-benutzer').classList.toggle('hidden', j.role !== 'admin');
   $('overlay').classList.add('hidden');
-  showTab('mandate');
+  showTab('mandate'); loadTodo(); loadTermine();
 }
 
 async function loadUsers(){
@@ -434,10 +435,11 @@ async function rvgBerechnen(){
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({streitwert:wert, satz:parseFloat($('rv-geb').value),
                             ust:$('rv-ust').checked})});
-    $('rv-erg').innerHTML = `<span class="ok">Gebührenstufe ${r.stufe} € × ${r.satz} = `
+    if(r.detail) throw new Error(typeof r.detail==='string' ? r.detail : 'Eingabe ungültig');
+    $('rv-erg').innerHTML = `<span class="ok">Einfache Gebühr ${r.stufe.toFixed(2).replace('.',',')} € × ${r.satz} = `
       + `<b>${r.betrag.toFixed(2).replace('.',',')} €</b>`
       + (r.betrag_inkl_ust ? ` · inkl. 19 % USt: <b>${r.betrag_inkl_ust.toFixed(2).replace('.',',')} €</b>` : '')
-      + `</span> <span class="hint">(RVG-Tabelle, keine Rechtsberatung)</span>`;
+      + `</span> <span class="hint">(§ 13 RVG, Stand 2025; Altfälle: § 60 RVG prüfen; ohne Auslagen und Anrechnung)</span>`;
   } catch(e){ $('rv-erg').innerHTML = '<span class="err">'+esc(e.message)+'</span>'; }
 }
 
@@ -498,24 +500,28 @@ async function createMandate(){
   const r = await api('/api/mandates', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({slug:$('m-slug').value, anzeigename:$('m-name').value})});
   $('m-msg').innerHTML = r.ok ? '<span class="ok">Angelegt: '+r.slug+'</span>'
-    : '<span class="err">Fehler: '+(r.detail||JSON.stringify(r))+'</span>';
+    : '<span class="err">Fehler: '+esc(r.detail||JSON.stringify(r))+'</span>';
   loadMandates();
 }
 
-async function loadMandateSelect(){
+// Auswahl beim Tab-Wechsel behalten, sonst landen Eingaben im falschen Mandat
+async function loadMandateSelect(slug){
+  const wahl = slug || $('a-mandate').value;
   const ms = await api('/api/mandates');
   $('a-mandate').innerHTML = ms.map(m=>`<option>${esc(m.slug)}</option>`).join('');
+  if(ms.some(m=>m.slug===wahl)) $('a-mandate').value = wahl;
   loadMandateDetail();
 }
 
 let metaTimer;
 function saveMeta(){
   clearTimeout(metaTimer);
+  // Mandat und Wert sofort merken: beim Speichern kann schon ein anderes gewählt sein
+  const s=$('a-mandate').value, az=$('a-az').value; if(!s) return;
   metaTimer = setTimeout(async ()=>{
-    const s=$('a-mandate').value; if(!s) return;
     await api(`/api/mandates/${s}/meta`, {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({aktenzeichen:$('a-az').value, bemerkung:''})});
+      body: JSON.stringify({aktenzeichen:az})});
   }, 400);
 }
 async function azAuto(){
@@ -527,10 +533,23 @@ async function azAuto(){
   } else $('a-status').textContent = 'Kein Aktenzeichen in den Dokumenten gefunden';
 }
 
+// Verlauf je Mandat getrennt: ein beA-Entwurf darf nie fremde Inhalte enthalten
+const LOGS = {};
+function zeigeLog(){
+  $('a-log').innerHTML = LOGS[$('a-mandate').value] || '';
+  $('a-log').scrollTop = $('a-log').scrollHeight;
+}
+function logge(s, html){
+  LOGS[s] = (LOGS[s]||'') + html;
+  if(s === $('a-mandate').value) zeigeLog();
+}
+
 async function loadMandateDetail(){
   const s = $('a-mandate').value; if(!s) return;
+  zeigeLog();
   const d = await api('/api/mandates/'+s);
   const meta = await api(`/api/mandates/${s}/meta`);
+  if(s !== $('a-mandate').value) return;  // inzwischen gewechselt
   $('a-az').value = meta.aktenzeichen || '';
   $('a-memory').textContent = d.mandat_md + '\n\n--- Fristen ---\n' + d.fristen_md;
   loadNotes(); loadFristen(); loadKontakte(); loadZeiten(); loadRechnungen(); loadVorlagen(); loadBea(); loadAudit();
@@ -579,6 +598,7 @@ async function beaInbox(){
   const r = await api(`/api/mandates/${s}/bea/inbox`, {method:'POST'});
   $('bea-msg').innerHTML = r.ok
     ? `<span class="ok">📥 ${r.neu} neue Nachricht(en) importiert</span>`
+      + r.fehlgeschlagen.map(f=>`<br><span class="err">⚠️ ${esc(f.datei)} nicht verarbeitet – bitte selbst prüfen: ${esc(f.fehler)}</span>`).join('')
     : `<span class="err">${esc(r.fehler)}</span>`;
   if(r.ok){ loadFristen(); loadTodo(); }
 }
@@ -633,7 +653,7 @@ async function loadRechnungen(){
      <button class="btn small ghost" onclick="setZahlung(${r.id},'mahnung')">Mahnung</button>
      <button class="btn small ghost" onclick="zeigeRechnung(${r.id})">Details</button>
      <button class="btn small ghost" onclick="window.open('/api/mandates/${s}/rechnungen/${r.id}/druck')">PDF</button>
-     <button class="btn small ghost" onclick="window.open('/api/mandates/${s}/rechnungen/${r.id}/xrechnung')">XRechnung</button></td></tr>`
+     <button class="btn small ghost" onclick="window.open('/api/mandates/${s}/rechnungen/${r.id}/xrechnung')" title="Keine gültige E-Rechnung">XML-Entwurf</button></td></tr>`
   ).join('') : '<tr><td class="hint">Noch keine Rechnungen</td></tr>';
 }
 
@@ -660,7 +680,9 @@ async function rechnungErstellen(){
   const satz = parseFloat(($('r-satz').value||'').replace(',','.'));
   if(!s) return;
   if(!satz || satz <= 0){ alert('Stundensatz eingeben (z. B. 120)'); return; }
-  const r = await api(`/api/mandates/${s}/rechnungen`, {method:'POST'});
+  const r = await api(`/api/mandates/${s}/rechnungen`, {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({stundensatz:satz})});
   if(r.detail){ alert(r.detail); return; }
   $('r-satz').value = satz;
   loadRechnungen(); zeigeRechnung(r.id);
@@ -759,6 +781,9 @@ async function addKontakt(){
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify({rolle:$('k-rolle').value, name:n, kontakt:$('k-kontakt').value})});
   if(r.detail){ alert(r.detail); return; }
+  if((r.kollision||[]).length)
+    alert('⚠️ Mögliche Interessenkollision – bitte prüfen:\n' +
+      r.kollision.map(k=>`${k.name} ist ${k.rolle} in ${k.mandate}`).join('\n'));
   $('k-name').value = ''; $('k-kontakt').value = ''; loadKontakte();
 }
 
@@ -777,12 +802,15 @@ async function uploadDoc(){
   if(r.status===401){ $('overlay').classList.remove('hidden'); return; }
   const j = await r.json();
   $('a-docinfo').innerHTML = j.ok
-    ? `<span class="ok">✓ ${j.methode}</span> — Original: eingang/, Volltext: ${j.volltext_datei}`
+    ? `<span class="ok">✓ ${esc(j.methode)}</span> — Original: eingang/, Volltext: ${esc(j.volltext_datei)}`
       + (j.anhaenge && j.anhaenge.length
-         ? `<br>📎 Anhänge: ${j.anhaenge.map(a=>a.datei.split('/').pop()+' ('+a.methode+')').join(', ')}`
+         ? `<br>📎 Anhänge: ${j.anhaenge.map(a=>esc(a.datei.split('/').pop()+' ('+a.methode+')')).join(', ')}`
          : '')
-    : `<span class="err">✗ ${j.fehler}</span>`;
-  if (j.ok && $('a-auto').checked) {
+      + ((j.anhaenge_fehler||[]).length
+         ? `<br><span class="err">⚠️ Anhänge nicht lesbar (Fristen selbst prüfen!): ${esc(j.anhaenge_fehler.join('; '))}</span>` : '')
+    : `<span class="err">✗ ${esc(j.fehler||j.detail||'Fehler')}</span>`;
+  if(j.ok){ loadFristen(); loadTodo(); }
+  if (j.ok && $('a-auto').checked && s === $('a-mandate').value) {
     $('a-question').value = `Analysiere das soeben hochgeladene Dokument "${f.name}" `
       + 'vollständig nach dem 6-Phasen-Workflow.';
     runWorkflow();
@@ -820,23 +848,24 @@ async function delNote(id){
 async function runWorkflow(){
   const s = $('a-mandate').value, q = $('a-question').value;
   if(!s || !q) return;
-  $('a-log').innerHTML += `<div class="msg user">${esc(q)}</div>`;
+  logge(s, `<div class="msg user">${esc(q)}</div>`);
   $('a-question').value = '';
   $('a-status').textContent = 'Workflow läuft: Analyse → Planung → Recherche → Prüfung → Darstellung …';
-  const r = await fetch(`/api/mandates/${s}/chat`, {method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({mandate:s, question:q})});
-  if(r.status===401){ $('overlay').classList.remove('hidden'); return; }
-  const j = await r.json();
+  let j;
+  try {
+    j = await api(`/api/mandates/${s}/chat`, {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({mandate:s, question:q})});
+  } catch(e){ j = {fehler: e.message}; }
   let html = (j.phases||[]).map(p=>
-    `<div class="phase"><b>Subagent ${p.name}</b> fertig</div>`).join('');
-  html += `<div class="msg agent">${(j.final||'').replace(/</g,'&lt;')}</div>`;
-  $('a-log').innerHTML += html;
+    `<div class="phase"><b>Subagent ${esc(p.name)}</b> fertig</div>`).join('');
+  html += j.final ? `<div class="msg agent">${esc(j.final)}</div>`
+    : `<div class="err">✗ ${esc(j.fehler||j.detail||'Unbekannter Fehler')}</div>`;
+  logge(s, html);
   $('a-status').textContent = '';
-  $('a-log').scrollTop = $('a-log').scrollHeight;
 }
 
-function openArbeit(slug){ showTab('arbeit'); setTimeout(()=>{ $('a-mandate').value=slug; loadMandateDetail(); }, 300); }
+function openArbeit(slug){ return showTab('arbeit', slug); }
 
 const PROVIDER = {
   lokal:     null,  // aus IP+Port zusammengesetzt
@@ -887,6 +916,7 @@ async function loadModels(){
     const ms = await api('/api/models', {method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({endpoint:$('s-endpoint').value, model:'', api_key:$('s-key').value})});
+    if(ms.detail) throw new Error(ms.detail);
     $('s-model').innerHTML = ms.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('');
     $('s-msg').innerHTML = `<span class="ok">${ms.length} Modelle gefunden</span>`;
   } catch(e){ $('s-msg').innerHTML = '<span class="err">'+esc(e.message)+'</span>'; }
@@ -900,15 +930,15 @@ async function testVerbindung(){
       body: JSON.stringify({endpoint:$('s-endpoint').value, model:$('s-model').value||'test',
                             api_key:$('s-key').value})});
     $('s-msg').innerHTML = r.ok
-      ? `<span class="ok">✓ Verbindung ok — Modell antwortet (${r.antwort})</span>`
-      : `<span class="err">✗ ${r.fehler}</span>`;
+      ? `<span class="ok">✓ Verbindung ok — Modell antwortet (${esc(r.antwort)})</span>`
+      : `<span class="err">✗ ${esc(r.fehler)}</span>`;
   } catch(e){ $('s-msg').innerHTML = '<span class="err">'+esc(e.message)+'</span>'; }
 }
 async function saveSettings(){
   const r = await api('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({endpoint:$('s-endpoint').value, model:$('s-model').value,
       api_key:$('s-key').value, stundensatz:$('s-satz').value})});
-  $('s-msg').innerHTML = r.ok ? '<span class="ok">Gespeichert</span>' : '<span class="err">Fehler</span>';
+  $('s-msg').innerHTML = r.ok ? '<span class="ok">Gespeichert</span>' : '<span class="err">'+esc(r.detail||'Fehler')+'</span>';
 }
 
 async function loadTermine(){

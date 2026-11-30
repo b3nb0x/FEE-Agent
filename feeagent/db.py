@@ -9,15 +9,20 @@ Mandat-Ordner (Dokumente, MANDAT.md, Fristen) bleiben im Dateisystem –
 PDFs/Scans gehören nicht in die DB.
 """
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
 
-DB_PATH = Path.home() / ".config" / "fee-agent" / "feeagent.db"
+DB_PATH = Path(os.environ.get(
+    "FEE_DB_PATH", Path.home() / ".config" / "fee-agent" / "feeagent.db"))
 
 
 def conn() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    DB_PATH.touch(mode=0o600)
+    if DB_PATH.stat().st_mode & 0o077:  # Mandatsdaten + API-Key: nur Besitzer
+        DB_PATH.chmod(0o600)
     c = sqlite3.connect(DB_PATH)
     c.execute("PRAGMA journal_mode=WAL")
     return c
@@ -150,7 +155,7 @@ def _mandat_key(mandate_dir: Path) -> str:
 def add(mandate_dir: Path, typ: str, inhalt: str, quelle: str = "master") -> dict:
     init()
     eintrag = {"t": round(time.time(), 2), "typ": typ,
-               "inhalt": inhalt.strip()[:2000], "quelle": quelle}
+               "inhalt": inhalt.strip()[:100_000], "quelle": quelle}
     with conn() as c:
         cur = c.execute(
             "INSERT INTO memory(mandate,t,typ,inhalt,quelle) VALUES(?,?,?,?,?)",
@@ -219,10 +224,10 @@ def fristen(mandate: str) -> list:
              "erledigt": r[3], "ueberfaellig": r[1] < heute} for r in rows]
 
 
-def frist_erledigt(fid: int, mandate: str) -> None:
+def frist_erledigt(fid: int, mandate: str) -> bool:
     with conn() as c:
-        c.execute("UPDATE fristen SET erledigt=1 WHERE id=? AND mandate=?",
-                  (fid, mandate))
+        return c.execute("UPDATE fristen SET erledigt=1 WHERE id=? AND mandate=?",
+                         (fid, mandate)).rowcount > 0
 
 
 def kontakte(mandate: str) -> list:
@@ -310,14 +315,17 @@ def rechnung_erstellen(mandate: str, stundensatz: float) -> dict | None:
     """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten."""
     init()
     with conn() as c:
+        c.execute("BEGIN IMMEDIATE")  # keine Doppelabrechnung bei Parallelaufruf
         rows = c.execute("SELECT id, minuten, text FROM zeiten "
                          "WHERE mandate=? AND abgerechnet=1 AND rechnung_id IS NULL",
                          (mandate,)).fetchall()
         if not rows:
             return None
-        nummer = "R" + time.strftime("%Y%m%d") + "-" + str(c.execute(
-            "SELECT COUNT(*) FROM rechnungen WHERE mandate=?",
-            (mandate,)).fetchone()[0] + 1)
+        # Rechnungsnummern müssen kanzleiweit eindeutig sein, nicht je Mandat
+        n = c.execute("SELECT COUNT(*) FROM rechnungen").fetchone()[0] + 1
+        while c.execute("SELECT 1 FROM rechnungen WHERE nummer=?", (
+                nummer := f"R{time.strftime('%Y%m%d')}-{n}",)).fetchone():
+            n += 1
         summe_min = sum(r[1] for r in rows)
         betrag = round(summe_min / 60 * stundensatz, 2)
         cur = c.execute("INSERT INTO rechnungen(mandate,nummer,datum,stundensatz,"
@@ -397,6 +405,11 @@ def portal_token(mandate: str) -> str:
         token = secrets.token_urlsafe(24)
         c.execute("INSERT INTO portal(mandate,token) VALUES(?,?)", (mandate, token))
     return token
+
+
+def portal_widerrufen(mandate: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM portal WHERE mandate=?", (mandate,))
 
 
 def portal_mandat(token: str) -> str | None:
@@ -483,15 +496,22 @@ def rechnung_zahlstatus(rid: int, mandate: str, status: str, gezahlt_am: str = "
 
 # ------------------------------------------------------------------ Kollision
 
-def kollisionspruefung(mandate: str, gegner_name: str) -> list:
-    """Andere Mandate mit demselben Gegner (Interessenkollision)."""
+def kollisionspruefung(mandate: str, name: str) -> list:
+    """Andere Mandate, in denen die Person Mandant oder Gegner ist (§ 43a BRAO).
+
+    Bewusst großzügig (Teiltreffer in beide Richtungen): ein Hinweis zu viel
+    ist harmlos, eine übersehene Kollision nicht.
+    """
     init()
+    gesucht = name.strip().casefold()
+    if not gesucht:
+        return []
     with conn() as c:
-        rows = c.execute(
-            "SELECT mandate, name FROM kontakte WHERE rolle='gegner' "
-            "AND mandate<>? AND lower(name) LIKE ?",
-            (mandate, f"%{gegner_name.lower()}%")).fetchall()
-    return [{"mandate": r[0], "gegner": r[1]} for r in rows]
+        rows = c.execute("SELECT mandate, name, rolle FROM kontakte "
+                         "WHERE rolle IN ('mandant','gegner') AND mandate<>? "
+                         "ORDER BY id", (mandate,)).fetchall()
+    return [{"mandate": m, "name": n, "rolle": r} for m, n, r in rows
+            if gesucht in n.casefold() or n.casefold() in gesucht]
 
 
 # ------------------------------------------------------------------ Vorfristen

@@ -4,12 +4,15 @@ Nutzer/Rollen liegen in der SQLite-DB (feeagent/db.py). Der erste
 angemeldete Account wird automatisch Admin und darf in der GUI weitere
 PC-Konten registrieren und Rollen vergeben (admin | nutzer).
 """
+import re
 import secrets
 import threading
+import time
 
 from . import db
 
-SESSIONS: dict = {}  # token -> {"user", "role"}
+SESSIONS: dict = {}  # token -> {"user", "bis"}
+SITZUNG_S = 12 * 3600
 _lock = threading.Lock()
 _fehlversuche: dict = {}  # ip -> [anzahl, sperrzeit]
 MAX_FEHL = 5
@@ -18,7 +21,6 @@ SPERRE_S = 300
 
 def _rate_limit(ip: str) -> bool:
     """False = gesperrt. 5 Fehlversuche → 5 Minuten Sperre (Brute-Force-Schutz)."""
-    import time
     eintrag = _fehlversuche.get(ip)
     if eintrag and eintrag[1] > time.time():
         return False
@@ -26,7 +28,6 @@ def _rate_limit(ip: str) -> bool:
 
 
 def _fehl_login(ip: str) -> None:
-    import time
     anzahl, _ = _fehlversuche.get(ip, (0, 0))
     anzahl += 1
     sperre_bis = time.time() + SPERRE_S if anzahl >= MAX_FEHL else 0
@@ -55,19 +56,28 @@ def login(user: str, password: str, client_ip: str = "?") -> dict | None:
         _fehl_login(client_ip)
         return None
     _erfolgreich(client_ip)
-    if user not in users:  # erster Account wird Admin (Bootstrap)
-        role = "admin" if not users else "nutzer"
-        users[user] = {"role": role}
+    if not users:  # erster Account wird Admin (Bootstrap)
+        users[user] = {"role": "admin"}
         db.save_users(users)
+    elif user not in users:  # nur vom Admin registrierte Konten
+        return None
     role = users[user]["role"]
     with _lock:
         token = secrets.token_hex(32)
-        SESSIONS[token] = {"user": user, "role": role}
+        SESSIONS[token] = {"user": user, "bis": time.time() + SITZUNG_S}
     return {"token": token, "user": user, "role": role}
 
 
 def session(token: str) -> dict | None:
-    return SESSIONS.get(token)
+    """Gültige Sitzung mit aktueller Rolle (Entzug wirkt sofort)."""
+    s = SESSIONS.get(token)
+    if not s:
+        return None
+    nutzer = db.load_users().get(s["user"])
+    if not nutzer or s["bis"] < time.time():
+        logout(token)
+        return None
+    return {"user": s["user"], "role": nutzer["role"]}
 
 
 def logout(token: str) -> None:
@@ -80,11 +90,15 @@ load_users = db.load_users  # kompatibilität für server.py
 def register(user: str, role: str) -> bool:
     """PC-Konto vorab registrieren (Admin-Funktion)."""
     users = db.load_users()
-    if not user or role not in ("admin", "nutzer"):
+    if not re.fullmatch(r"[\w.@-]+", user) or role not in ("admin", "nutzer"):
         return False
     users.setdefault(user, {"role": role})
     db.save_users(users)
     return True
+
+
+def letzter_admin(user: str) -> bool:
+    return [n for n, u in db.load_users().items() if u["role"] == "admin"] == [user]
 
 
 def set_role(user: str, role: str) -> bool:

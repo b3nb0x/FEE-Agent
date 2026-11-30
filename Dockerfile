@@ -16,7 +16,9 @@ COPY subagents ./subagents
 COPY run.sh .
 
 ENV FEE_AGENT_PORT=8765 \
-    FEE_MANDATE_DIR=/data/mandate
+    FEE_MANDATE_DIR=/data/mandate \
+    FEE_DB_PATH=/data/config/feeagent.db \
+    FEE_BEA_INBOX=/bea-inbox
 # Mandatsdaten + DB liegen im Volume /data – nicht in der Cloud, nicht im Container
 VOLUME ["/data"]
 EXPOSE 8765

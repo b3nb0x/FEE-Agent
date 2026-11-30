@@ -1,0 +1,10 @@
+# Mandatsdaten nie in den Docker-Build-Kontext
+.git
+.venv
+data
+paperless
+paperless-consume
+bea-inbox
+redis
+ollama
+*.log

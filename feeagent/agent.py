@@ -35,7 +35,9 @@ PHASES = [
                 "zuständiger Rechtsweg, Arbeitspakete, Dringlichkeit."),
     ("recherche", "Recherchiere und verifiziere die zentralen Normen und die relevante "
                   "Rechtsprechung zu dem geplanten Prüfungsgegenstand mit exakten "
-                  "Fundstellen. Kennzeichne alles Unverifizierte."),
+                  "Fundstellen. Du hast KEINEN Zugriff auf Gesetzes- oder "
+                  "Urteilsdatenbanken: Kennzeichne jede Fundstelle als "
+                  "'⚠️ UNVERIFIZIERT' und erfinde keine Aktenzeichen."),
     ("pruefung", "Prüfe die zentralen Ansprüche im Gutachtenstil (Obersatz, Definition, "
                  "Subsumtion, Ergebnis) auf Basis von Analyse, Plan und Recherche. "
                  "Zeige bei Streitfragen die Gegenansicht."),
@@ -76,6 +78,8 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
     if isinstance(content, list):
         content = "".join(c.get("text", "") for c in content
                           if isinstance(c, dict))
+    if not content:
+        raise ValueError("Modell lieferte eine leere Antwort")
     return content
 
 
@@ -105,7 +109,9 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
             out = llm_chat(settings["endpoint"], settings["model"], system, user,
                            settings.get("api_key", ""))
         except Exception as e:  # noqa: BLE001
-            out = f"**Subagent '{name}' fehlgeschlagen:** {e}"
+            # Nie auf einer Fehlermeldung als "Ergebnis" weiterarbeiten
+            return {"phases": phases, "final": "",
+                    "fehler": f"Subagent '{name}' fehlgeschlagen: {e}"}
         phases.append({"name": name, "output": out})
         if mandate_dir is not None:
             try:
@@ -115,7 +121,7 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
         context = f"{context}\n\n--- Ergebnis Subagent {name}: ---\n{out}"
 
     final = phases[-1]["output"] if phases else ""
-    if DISCLAIMER.split("**")[2][:20] not in final.replace("\n", " "):
+    if DISCLAIMER not in final:
         final = final.rstrip() + "\n\n" + DISCLAIMER
     return {"phases": phases, "final": final}
 
@@ -124,8 +130,10 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
 
 def mandate_path(slug: str) -> Path:
     # slug gegen Pfad-Traversal härten ("../x" darf nicht raus aus MANDATE_DIR)
-    slug = Path(slug).name
-    return MANDATE_DIR / slug
+    name = Path(slug).name
+    if name in ("", "..", "_archiv"):
+        name = "_ungueltig"  # reserviert, wird nie angelegt
+    return MANDATE_DIR / name
 
 
 def list_mandates() -> list:
@@ -145,10 +153,18 @@ def list_mandates() -> list:
 
 
 def create_mandate(slug: str, anzeigename: str) -> Path:
-    slug = re.sub(r"[^A-Za-z0-9_\-]", "-", slug)
+    """Legt ein neues Mandat an. FileExistsError, wenn der Name (auch im
+    Archiv) vergeben ist – DB-Einträge hängen am Namen und würden sonst
+    in das neue Mandat übergehen."""
+    slug = re.sub(r"[^A-Za-z0-9_\-]", "-", slug)[:100]
     p = mandate_path(slug)
+    archiv = MANDATE_DIR / "_archiv"
+    if p.name == "_ungueltig" or (archiv.exists() and any(
+            re.fullmatch(re.escape(slug) + r"-\d{10,}", a.name) for a in archiv.iterdir())):
+        raise FileExistsError(slug)
+    p.mkdir(parents=True)
     for sub in ("eingang", "dokumente", "notizen"):
-        (p / sub).mkdir(parents=True, exist_ok=True)
+        (p / sub).mkdir()
     (p / "MANDAT.md").write_text(
         f"# MANDAT: {slug}\n\nAnzeigename: {anzeigename}\n\n"
         "## Sachverhalt\n\n- \n\n## Offene Punkte\n\n- \n",

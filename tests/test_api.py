@@ -60,12 +60,11 @@ def test_docker_nat_erlaubt_aber_fremd_nicht(test_env):
     assert n.client_allowed("8.8.8.8", "10.0.0.119") is False     # Internet
 
 
-def test_login_rate_limit():
+def test_login_rate_limit(test_env):
     """5 Fehlversuche → Sperre, auch für richtiges Passwort (Brute-Force-Schutz)."""
     from fastapi.testclient import TestClient
     import feeagent.auth as auth
     from feeagent import server
-    auth.pam_check = lambda u, p: u == "b3n" and p == "test"
     c = TestClient(server.app, client=("10.0.0.99", 1))  # eigene IP, belastet andere Tests nicht
     auth._fehlversuche.clear()
     try:

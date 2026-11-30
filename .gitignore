@@ -9,3 +9,5 @@ redis/
 ollama/
 bea-inbox/
 *.log
+paperless-consume/
+.pytest_cache/

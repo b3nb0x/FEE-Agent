@@ -1,6 +1,7 @@
 """F.E.E. Agent – OCR-/Dokumentenverarbeitung (Skill 16 als Code)."""
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -18,32 +19,60 @@ def ocr_pdf(pdf: Path, out_txt: Path) -> str:
     if rc == 0 and out_txt.exists() and out_txt.stat().st_size > 50:
         return "pdftotext (Text-Layer)"
     out_txt.unlink(missing_ok=True)
-    tmp = out_txt.parent / (out_txt.stem + "_ocr")
-    rc, _, err = _run(["pdftoppm", "-r", "300", "-png", str(pdf), str(tmp)])
-    if rc != 0:
-        raise RuntimeError(f"pdftoppm fehlgeschlagen: {err}")
-    pages = sorted(out_txt.parent.glob(tmp.name + "-*.png"))
-    texts = []
-    for page in pages:
-        r = subprocess.run(["tesseract", str(page), "stdout", "-l", "deu"],
-                            capture_output=True, text=True)
-        if r.returncode == 0:
-            texts.append(r.stdout)
-        page.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="fee_ocr_") as tmp:
+        rc, _, err = _run(["pdftoppm", "-r", "300", "-png", str(pdf), str(Path(tmp) / "s")])
+        if rc != 0:
+            raise RuntimeError(f"pdftoppm fehlgeschlagen: {err}")
+        pages = sorted(Path(tmp).glob("*.png"))
+        texts = []
+        for nr, page in enumerate(pages, start=1):
+            rc, text, err = _run(["tesseract", str(page), "stdout", "-l", "deu"])
+            if rc != 0:  # fehlende Seite = womöglich fehlende Frist
+                raise RuntimeError(f"tesseract fehlgeschlagen (Seite {nr}): {err}")
+            texts.append(text)
     out_txt.write_text("\n\n".join(texts), encoding="utf-8")
     return f"OCR (tesseract, {len(pages)} Seiten)"
 
 
 def ocr_image(img: Path, out_txt: Path) -> str:
-    r = subprocess.run(["tesseract", str(img), str(out_txt.with_suffix("")),
-                        "-l", "deu"], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("tesseract fehlgeschlagen: " + r.stderr)
-    # tesseract schreibt <stem>.txt
-    produced = out_txt.with_suffix(".txt") if out_txt.suffix != ".txt" else out_txt
-    if produced != out_txt and produced.exists():
-        shutil.move(str(produced), str(out_txt))
+    rc, text, err = _run(["tesseract", str(img), "stdout", "-l", "deu"])
+    if rc != 0:
+        raise RuntimeError("tesseract fehlgeschlagen: " + err)
+    out_txt.write_text(text, encoding="utf-8")
     return "OCR (tesseract)"
+
+
+def _text_lesen(src: Path) -> str:
+    daten = src.read_bytes()
+    try:
+        return daten.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return daten.decode("cp1252", errors="replace")
+
+
+def _html_text(html: str) -> str:
+    import re
+    from html import unescape
+    html = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", "", html)
+    html = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h\d)\s*>", "\n", html)
+    return unescape(re.sub(r"<[^>]+>", " ", html)).replace("\xa0", " ")
+
+
+def _ablegen(eingang: Path, name: str, daten: bytes) -> Path:
+    """Original ablegen, ohne je eine andere Datei (oder deren Volltext) zu
+    überschreiben. Identische Datei wird wiederverwendet."""
+    name = Path(name).name
+    stamm, endung = Path(name).stem, Path(name).suffix
+    i = 0
+    while True:
+        dst = eingang / (f"{stamm}_{i}{endung}" if i else name)
+        if dst.exists() and dst.read_bytes() == daten:
+            return dst
+        # Volltext heißt <stamm>.txt/.csv – der Stamm muss deshalb frei sein
+        if not any(p.stem == dst.stem for p in eingang.iterdir()):
+            dst.write_bytes(daten)
+            return dst
+        i += 1
 
 
 def convert_office(doc: Path, outdir: Path) -> Path:
@@ -70,13 +99,11 @@ def _email_import(src: Path, out_txt: Path) -> None:
     kopf = (f"Von: {msg.get('From','')}\nAn: {msg.get('To','')}\n"
             f"Datum: {msg.get('Date','')}\nBetreff: {msg.get('Subject','')}\n\n")
     body = ""
-    if msg.is_multipart():
-        for part in msg.walk():
-            if part.get_content_type() == "text/plain":
-                body = part.get_content()
-                break
-    else:
-        body = msg.get_content()
+    part = msg.get_body(preferencelist=("plain", "html"))
+    if part is not None:
+        body = part.get_content()
+        if part.get_content_type() == "text/html":
+            body = _html_text(body)
     # verschachtelte E-Mails: Body kann base64-kodiert ankommen → dekodieren
     import base64
     b = body.strip()
@@ -99,7 +126,7 @@ def _email_import(src: Path, out_txt: Path) -> None:
 
 
 def _email_anhaenge(src: Path, eingang: Path) -> list:
-    doc = "Anhänge aus .eml extrahieren (Originale nach eingang/)."
+    """Anhänge aus .eml extrahieren (Originale nach eingang/)."""
     import email
     from email import policy
     msg = email.message_from_bytes(src.read_bytes(), policy=policy.default)
@@ -115,13 +142,7 @@ def _email_anhaenge(src: Path, eingang: Path) -> list:
             daten = (inner[0] if isinstance(inner, list) else inner).as_bytes()
         if not daten:
             continue
-        dst = eingang / Path(fn).name
-        i = 1
-        while dst.exists():
-            dst = eingang / f"{Path(fn).stem}_{i}{Path(fn).suffix}"
-            i += 1
-        dst.write_bytes(daten)
-        out.append(dst)
+        out.append(_ablegen(eingang, fn, daten))
     return out
 
 
@@ -130,9 +151,8 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
     eingang = mandate_dir / "eingang"
     dokumente = mandate_dir / "dokumente"
     eingang.mkdir(exist_ok=True), dokumente.mkdir(exist_ok=True)
-    dst = eingang / src.name
-    if not dst.exists():
-        shutil.copy2(src, dst)
+    dst = src if src.parent == eingang else _ablegen(eingang, src.name, src.read_bytes())
+    src = dst  # ab hier nur noch mit der abgelegten Kopie arbeiten
 
     out_txt = dokumente / (src.stem + ".txt")
     suffix = src.suffix.lower()
@@ -143,11 +163,14 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
             methode = ocr_pdf(src, out_txt)
         elif suffix in (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"):
             methode = ocr_image(src, out_txt)
-        elif suffix in (".doc", ".docx", ".odt", ".rtf", ".txt"):
+        elif suffix in (".doc", ".docx", ".odt", ".rtf"):
             methode = "LibreOffice"
             produced = convert_office(src, dokumente)
             if produced != out_txt:
                 shutil.move(str(produced), str(out_txt))
+        elif suffix == ".txt":
+            methode = "Text"
+            out_txt.write_text(_text_lesen(src), encoding="utf-8")
         elif suffix in (".eml",):
             methode = "E-Mail (.eml)"
             _email_import(src, out_txt)

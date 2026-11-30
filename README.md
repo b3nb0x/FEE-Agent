@@ -102,7 +102,27 @@ FEE-Agent ist die Orchestrierungsschicht; F.E.E. (`b3nb0x/F.E.E.`) liefert das j
 
 ## Lizenz
 
-MIT
+Apache License 2.0 (siehe `LICENSE`)
+
+## Sicherheit und Grenzen
+
+- **Zugriff:** Das erste Konto wird Admin. Alle weiteren PC-Konten muss ein Admin
+  unter „Benutzer" registrieren. Sitzungen enden nach 12 Stunden.
+- **Kein HTTPS:** Passwörter laufen unverschlüsselt durchs Netz. Für den Zugriff
+  von anderen Geräten einen HTTPS-Reverse-Proxy oder ein VPN vorschalten. Hinter
+  Proxy oder Docker-NAT sieht FEE-Agent nur deren IP: Netzsperre und
+  Login-Sperre müssen dort zusätzlich eingerichtet werden (Firewall).
+- **Cloud-Modelle** erhalten Mandatsinhalte. Vorher Berufsgeheimnis (§ 203 StGB,
+  § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden.
+- **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet,
+  Wochenenden und Feiertage (§ 193 BGB) verschieben bewusst nichts. Zustellung,
+  Fristbeginn und Vollständigkeit immer selbst prüfen.
+- **Recherche:** Das Modell hat keinen Zugriff auf Gesetzes- oder
+  Urteilsdatenbanken. Jede Fundstelle selbst prüfen.
+- **Kollisionsprüfung** vergleicht nur eingetragene Kontakte (Mandant/Gegner).
+- **XML-Entwurf** ist keine gültige XRechnung/ZUGFeRD-Rechnung.
+- **Portal-Link:** zeigt ohne Anmeldung Sachverhalt, Fristen und die letzten
+  Handnotizen. Vor dem Versenden prüfen, ob interne Notizen enthalten sind.
 
 ## Tests
 
@@ -130,9 +150,19 @@ docker compose up -d          # baut & startet FEE-Agent
 # GUI: http://<NAS-IP>:8765
 ```
 
-- Mandate + SQLite-DB liegen in `./data/mandate` bzw. `~/.config` (im Container: `/data`)
-- **Paperless-ngx dazu:** in `docker-compose.yml` den kommentierten
-  `paperless-ngx`-Service einkommentieren. FEE-Agent kann Dokumente per
+- Mandate liegen in `./data/mandate`, die SQLite-DB in `./data/config/feeagent.db`
+  (`FEE_DB_PATH`)
+- **⚠️ Update von älteren Versionen:** Die DB lag bisher *im Container* und geht
+  beim Neuerstellen verloren. Vor dem Update, solange der alte Container noch existiert:
+  ```bash
+  docker compose stop fee-agent
+  mkdir -p data/config
+  docker compose cp fee-agent:/root/.config/fee-agent/. data/config/
+  ls -l data/config/feeagent.db   # erst weitermachen, wenn die Datei da ist
+  docker compose up -d --build
+  ```
+- **Paperless-ngx dazu:** `docker compose -f docker-compose.full.yml up -d`
+  verwenden. FEE-Agent kann Dokumente per
   „an Paperless senden" in den Consume-Ordner legen; Paperless macht OCR,
   Archiv und Volltextsuche.
 - **beA:** beA-Client auf dem NAS legt in `./bea-inbox` ab → in der GUI

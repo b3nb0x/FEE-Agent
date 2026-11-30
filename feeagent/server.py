@@ -5,8 +5,12 @@ GUI:    http://localhost:8765
 """
 import json
 import os
+import secrets
+import tempfile
 import time
 import urllib.request
+from datetime import date
+from html import escape
 from pathlib import Path
 
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
@@ -64,6 +68,25 @@ def require_admin(request) -> dict:
     return s
 
 
+def _datum_ok(s: str) -> bool:
+    """Echtes Kalenderdatum im Format JJJJ-MM-TT (31.02. wird abgelehnt)."""
+    try:
+        return date.fromisoformat(s).isoformat() == s
+    except ValueError:
+        return False
+
+
+def _stundensatz(wert) -> float:
+    """Stundensatz lesen (auch "120,50"); 0 = nicht gesetzt."""
+    try:
+        satz = float(str(wert or 0).replace(",", "."))
+    except ValueError:
+        satz = -1
+    if not 0 <= satz <= 10_000:
+        raise HTTPException(400, "Stundensatz ungültig (z. B. 120,50)")
+    return satz
+
+
 def load_config() -> dict:
     return db.get_settings(DEFAULT_CONFIG)
 
@@ -116,8 +139,8 @@ def do_login(l: LoginRequest, request: Request):
 
 
 @app.post("/api/logout")
-def do_logout():
-    # Token steckt im Cookie; Ausloggen = Cookie löschen + Sitzung verwerfen
+def do_logout(request: Request):
+    auth.logout(request.cookies.get("fee_session", ""))
     resp = JSONResponse(content={"ok": True})
     resp.delete_cookie("fee_session")
     return resp
@@ -146,6 +169,8 @@ def users_register(request: Request, u: UserRole):
 @app.post("/api/users/role")
 def users_role(request: Request, u: UserRole):
     require_admin(request)
+    if u.role != "admin" and auth.letzter_admin(u.username):
+        raise HTTPException(400, "Der letzte Admin kann nicht herabgestuft werden")
     if not auth.set_role(u.username, u.role):
         raise HTTPException(404, "Nutzer nicht gefunden")
     return {"ok": True}
@@ -154,14 +179,19 @@ def users_role(request: Request, u: UserRole):
 @app.post("/api/users/remove")
 def users_remove(request: Request, u: UserRole):
     require_admin(request)
+    if auth.letzter_admin(u.username):
+        raise HTTPException(400, "Der letzte Admin kann nicht entfernt werden")
     if not auth.remove(u.username):
         raise HTTPException(404, "Nutzer nicht gefunden")
     return {"ok": True}
 
 
 @app.get("/api/settings")
-def get_settings():
-    return load_config()
+def get_settings(request: Request):
+    cfg = load_config()
+    if request.state.user["role"] != "admin":
+        cfg["api_key"] = ""
+    return cfg
 
 
 @app.post("/api/test")
@@ -200,13 +230,19 @@ def list_models(request: Request, s: Settings):
 @app.post("/api/settings")
 def set_settings(s: Settings, request: Request):
     require_admin(request)
+    _stundensatz(s.stundensatz)
     save_config(s.model_dump())
     return {"ok": True}
 
 
 @app.get("/api/mandates")
 def mandates():
-    return agent.list_mandates()
+    naechste: dict = {}
+    for f in db.alle_fristen():  # nach Datum sortiert
+        if not f["erledigt"]:
+            naechste.setdefault(f["mandate"], f["datum"])
+    return [{**m, "naechste_frist": naechste.get(m["slug"], m["naechste_frist"])}
+            for m in agent.list_mandates()]
 
 
 @app.delete("/api/mandates/{slug}")
@@ -218,8 +254,9 @@ def delete_mandate(slug: str, request: Request):
         raise HTTPException(404, "Mandat nicht gefunden")
     archiv = agent.MANDATE_DIR / "_archiv"
     archiv.mkdir(exist_ok=True)
-    ziel = archiv / f"{slug}-{int(__import__('time').time())}"
+    ziel = archiv / f"{slug}-{int(time.time())}"
     p.rename(ziel)
+    db.portal_widerrufen(slug)
     db.audit(_user(request), "mandat-archivieren", slug, str(ziel))
     return {"ok": True, "archiv": str(ziel)}
 
@@ -228,7 +265,11 @@ def delete_mandate(slug: str, request: Request):
 def new_mandate(m: MandateCreate, request: Request):
     if not m.slug:
         raise HTTPException(400, "slug fehlt")
-    p = agent.create_mandate(m.slug, m.anzeigename)
+    try:
+        p = agent.create_mandate(m.slug, m.anzeigename)
+    except FileExistsError:
+        raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
+                                 "(auch archivierte Mandate zählen)")
     db.audit(_user(request), "mandat-anlegen", p.name, m.anzeigename)
     return {"ok": True, "slug": p.name, "pfad": str(p)}
 
@@ -250,8 +291,7 @@ def mandatsanfrage(a: Anfrage):
     ein Mandat 'anfrage-<ts>' an und speichert das Anliegen als Notiz."""
     if not a.name.strip() or not a.anliegen.strip() or len(a.anliegen) > 3000:
         raise HTTPException(400, "Name und Anliegen erforderlich (max. 3000 Zeichen)")
-    import time as _t, re as _re
-    slug = "anfrage-" + _t.strftime("%Y%m%d-%H%M%S")
+    slug = f"anfrage-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
     p = agent.create_mandate(slug, a.name.strip()[:100])
     fee_memory.add(p, "notiz",
                    f"Mandatsanfrage ({a.email} / {a.telefon}): {a.anliegen.strip()}",
@@ -278,28 +318,24 @@ def mandate_detail(slug: str):
 
 
 @app.post("/api/mandates/{slug}/documents")
-async def upload_document(slug: str, file: UploadFile = File(...)):
+def upload_document(slug: str, file: UploadFile = File(...)):
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
     # filename sanitizen: "../../x" darf nicht aus der Temp-Datei ausbrechen
-    # shortcut: tempfile statt /tmp/shared-name, sonst Race bei gleichen Namen
-    import tempfile
-    safe_name = Path(file.filename or "upload").name
-    with tempfile.NamedTemporaryFile(prefix="fee_", suffix="_" + safe_name,
-                                     delete=False) as tf:
-        tf.write(await file.read())
-        tmp = Path(tf.name)
-    try:
-        result = headroom.run_heavy(ocr.process_document, tmp, p)
-        if result.get("ok"):
-            fee_graph.save(p)  # Wissensgraph nach neuem Dokument aktualisieren
-            # Fristen automatisch aus allen Dokumenten erkennen und eintragen
-            from . import fristen as fee_fristen
-            fee_fristen.auto_eintragen(p, slug, db)
-    except RuntimeError as e:
-        result = {"ok": False, "fehler": str(e)}
-    tmp.unlink(missing_ok=True)
+    safe_name = Path(file.filename or "").name or "upload"
+    with tempfile.TemporaryDirectory(prefix="fee_") as td:
+        tmp = Path(td) / safe_name
+        tmp.write_bytes(file.file.read())
+        try:
+            result = headroom.run_heavy(ocr.process_document, tmp, p)
+            if result.get("ok"):
+                fee_graph.save(p)  # Wissensgraph nach neuem Dokument aktualisieren
+                # Fristen automatisch aus allen Dokumenten erkennen und eintragen
+                from . import fristen as fee_fristen
+                fee_fristen.auto_eintragen(p, slug, db)
+        except RuntimeError as e:
+            result = {"ok": False, "fehler": str(e)}
     if not result.get("ok"):
         return JSONResponse(status_code=422, content=result)
     return result
@@ -317,7 +353,9 @@ def chat(slug: str, req: ChatRequest):
     # Dokumenten-Volltexte als Kontext (max. 3 neueste)
     dok_dir = p / "dokumente"
     if dok_dir.exists():
-        for doc in sorted(dok_dir.glob("*.txt"), reverse=True)[:3]:
+        for doc in sorted(
+                [*dok_dir.glob("*.txt"), *dok_dir.glob("*.csv")],
+                key=lambda d: d.stat().st_mtime, reverse=True)[:3]:
             ctx += f"\n\n--- Dokument {doc.stem} ---\n" + \
                 doc.read_text(encoding="utf-8", errors="replace")[:6000]
     result = agent.run_workflow(req.question, ctx, load_config(),
@@ -387,19 +425,23 @@ def fristen_liste(slug: str):
 
 
 @app.post("/api/mandates/{slug}/fristen")
-def frist_neu(slug: str, f: Frist):
+def frist_neu(slug: str, f: Frist, request: Request):
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    import re as _re
-    if not _re.match(r"^\d{4}-\d{2}-\d{2}$", f.datum) or not f.text.strip():
-        raise HTTPException(400, "Datum (JJJJ-MM-TT) und Text erforderlich")
-    return db.add_frist_mit_vorfrist(slug, f.datum, f.text.strip()[:500],
-                                     f.vorfrist_tage)
+    if not _datum_ok(f.datum) or not f.text.strip() or not 0 <= f.vorfrist_tage <= 365:
+        raise HTTPException(400, "Gültiges Datum (JJJJ-MM-TT), Text und "
+                                 "Vorfrist von 0 bis 365 Tagen erforderlich")
+    r = db.add_frist_mit_vorfrist(slug, f.datum, f.text.strip()[:500],
+                                  f.vorfrist_tage)
+    db.audit(_user(request), "frist-anlegen", slug, f"{f.datum} #{r['id']}")
+    return r
 
 
 @app.post("/api/mandates/{slug}/fristen/{fid}/erledigt")
-def frist_erledigt(slug: str, fid: int):
-    db.frist_erledigt(fid, slug)
+def frist_erledigt(slug: str, fid: int, request: Request):
+    if not db.frist_erledigt(fid, slug):
+        raise HTTPException(404, "Frist nicht gefunden")
+    db.audit(_user(request), "frist-erledigt", slug, f"#{fid}")
     return {"ok": True}
 
 
@@ -420,7 +462,7 @@ def kontakt_neu(slug: str, k: Kontakt):
             or not k.name.strip():
         raise HTTPException(400, "Rolle oder Name ungültig")
     r = db.kontakt_add(slug, k.rolle, k.name.strip(), k.kontakt.strip()[:300])
-    if k.rolle == "gegner":
+    if k.rolle in ("gegner", "mandant"):
         r["kollision"] = db.kollisionspruefung(slug, k.name.strip())
     return r
 
@@ -471,18 +513,6 @@ def index():
                         headers={"Cache-Control": "no-store"})
 
 
-def main():
-    import uvicorn
-    port = int(os.environ.get("FEE_AGENT_PORT", "8765"))
-    # An alle Interfaces binden – Zugriff regelt die Middleware (Subnetz-Sperre)
-    print(f"GUI im Netzwerk: http://{LAN['ip']}:{port}  (Subnetz {LAN['subnetz']})")
-    uvicorn.run(app, host="0.0.0.0", port=port)
-
-
-if __name__ == "__main__":
-    main()
-
-
 # ------------------------------------------------------------------ Zeiten
 
 class Zeit(BaseModel):
@@ -502,8 +532,7 @@ def zeiten_liste(slug: str):
 def zeit_neu(slug: str, z: Zeit):
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    import re as _re
-    if not _re.match(r"^\d{4}-\d{2}-\d{2}$", z.datum) or not z.text.strip() \
+    if not _datum_ok(z.datum) or not z.text.strip() \
             or not (1 <= z.minuten <= 24 * 60):
         raise HTTPException(400, "Datum (JJJJ-MM-TT), Minuten (1-1440) und Text erforderlich")
     return db.zeit_add(slug, z.datum, z.minuten, z.text.strip()[:500])
@@ -532,15 +561,21 @@ def rechnungen_liste(slug: str):
     return db.rechnungen(slug)
 
 
+class RechnungNeu(BaseModel):
+    stundensatz: float | str = ""  # leer = Wert aus den Einstellungen
+
+
 @app.post("/api/mandates/{slug}/rechnungen")
-def rechnung_neu(slug: str, request: Request):
+def rechnung_neu(slug: str, request: Request, neu: RechnungNeu | None = None):
     """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten erstellen."""
     require_admin(request)
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    stundensatz = float(load_config().get("stundensatz", 0) or 0)
+    stundensatz = _stundensatz((neu and neu.stundensatz)
+                               or load_config().get("stundensatz"))
     if stundensatz <= 0:
-        raise HTTPException(400, "Erst einen Stundensatz in den Einstellungen festlegen")
+        raise HTTPException(400, "Erst einen Stundensatz eingeben oder in den "
+                                 "Einstellungen festlegen")
     r = db.rechnung_erstellen(slug, stundensatz)
     if not r:
         raise HTTPException(400, "Keine offenen (abgerechneten) Zeiten vorhanden")
@@ -594,7 +629,7 @@ def rechnung_druck(slug: str, rid: str):
         raise HTTPException(404, "Rechnung nicht gefunden")
     pos = "\n".join(
         f"<tr><td>{p['datum']}</td><td style='text-align:right'>{p['minuten']} Min.</td>"
-        f"<td>{p['text']}</td></tr>" for p in r["positionen"])
+        f"<td>{escape(p['text'])}</td></tr>" for p in r["positionen"])
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <title>Rechnung {r['nummer']}</title>
 <style>body{{font-family:Georgia,serif;max-width:700px;margin:40px auto;color:#111}}
@@ -604,7 +639,7 @@ td,th{{padding:6px;border-bottom:1px solid #ccc;text-align:left}}
 .hinweis{{color:#666;font-size:12px;margin-top:30px}}</style></head>
 <body onload="window.print()">
 <h1>Rechnung {r['nummer']}</h1>
-<p>Mandat: {r['mandate']} &nbsp;·&nbsp; Datum: {r['datum']} &nbsp;·&nbsp;
+<p>Mandat: {escape(r['mandate'])} &nbsp;·&nbsp; Datum: {r['datum']} &nbsp;·&nbsp;
 Stundensatz: {r['stundensatz']:.2f} €</p>
 <table><tr><th>Datum</th><th>Zeit</th><th>Leistung</th></tr>{pos}
 <tr class="summe"><td colspan="2">Summe: {r['summe_min']//60} h {r['summe_min']%60} Min.</td>
@@ -636,6 +671,8 @@ def portal(token: str):
     if not slug:
         return HTMLResponse("<h1>Link ungültig</h1>", status_code=404)
     p = agent.mandate_path(slug)
+    if not p.exists():
+        return HTMLResponse("<h1>Link ungültig</h1>", status_code=404)
     fristen = db.fristen(slug)
     offen = [f for f in fristen if not f["erledigt"]]
     notizen = [e for e in fee_memory.all_entries(p) if e["quelle"] == "handnotiz"][-10:]
@@ -643,14 +680,13 @@ def portal(token: str):
     sachverhalt = mand.read_text(encoding="utf-8")[:1500] if mand.exists() else ""
     fr_rows = "".join(
         f"<tr class='{'ueber' if f['ueberfaellig'] else ''}'><td>{f['datum']}</td>"
-        f"<td>{'⚠️ ' if f['ueberfaellig'] else ''}{f['text']}</td></tr>"
+        f"<td>{'⚠️ ' if f['ueberfaellig'] else ''}{escape(f['text'])}</td></tr>"
         for f in offen) or "<tr><td colspan=2>Keine offenen Fristen</td></tr>"
     no_rows = "".join(
-        f"<li><b>{time.strftime('%d.%m.%Y', time.localtime(n['t']))}:</b> {n['inhalt']}</li>"
+        f"<li><b>{time.strftime('%d.%m.%Y', time.localtime(n['t']))}:</b> {escape(n['inhalt'])}</li>"
         for n in notizen) or "<li>Keine Notizen</li>"
-    import time as _t
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
-<title>Mandat {slug}</title>
+<title>Mandat {escape(slug)}</title>
 <style>body{{font-family:Georgia,serif;max-width:700px;margin:40px auto;color:#111}}
 h1{{font-size:20px;border-bottom:2px solid #111}} h2{{font-size:16px;margin-top:28px}}
 table{{width:100%;border-collapse:collapse;font-size:14px}}
@@ -658,8 +694,8 @@ td,th{{padding:6px;border-bottom:1px solid #ccc;text-align:left}}
 .ueber{{background:#fde8e8}} .hinweis{{color:#666;font-size:12px;margin-top:30px}}
 pre{{white-space:pre-wrap;font-size:13px}}</style></head>
 <body>
-<h1>Mandat: {slug}</h1>
-<h2>Sachverhalt</h2><pre>{sachverhalt}</pre>
+<h1>Mandat: {escape(slug)}</h1>
+<h2>Sachverhalt</h2><pre>{escape(sachverhalt)}</pre>
 <h2>Offene Fristen</h2><table>{fr_rows}</table>
 <h2>Aktuelle Notizen</h2><ul>{no_rows}</ul>
 <p class="hinweis">Diese Seite zeigt einen Auszug Ihres Mandats und ist keine
@@ -678,22 +714,22 @@ class RvgRequest(BaseModel):
 
 @app.post("/api/rvg")
 def rvg_rechnen(r: RvgRequest):
-    """Gebührenrechner nach RVG (Tabelle 1, § 13 RVG)."""
+    """Gebührenrechner nach § 13 RVG (Stand 2025)."""
     from . import rvg as fee_rvg
     g = fee_rvg.gebuehr(r.streitwert, r.satz)
     if not g:
-        raise HTTPException(400, "Streitwert muss zwischen 1 und 5.000.000 € liegen "
-                                 "(darüber: manuell nach § 13 Abs. 3 RVG)")
-    if r.ust:
-        g["betrag_inkl_ust"] = round(g["betrag"] * 1.19, 2)
+        raise HTTPException(400, "Streitwert muss über 0 und höchstens 30.000.000 € "
+                                 "sein (§ 22 Abs. 2 RVG), Satz über 0 und höchstens 10")
+    if not r.ust:
+        del g["betrag_inkl_ust"]
     return g
 
 
 # ------------------------------------------------------------------ Meta/Termine/Zahlung
 
 class Meta(BaseModel):
-    aktenzeichen: str = ""
-    bemerkung: str = ""
+    aktenzeichen: str | None = None  # None = unverändert, "" = leeren
+    bemerkung: str | None = None
 
 
 class Termin(BaseModel):
@@ -715,7 +751,9 @@ def meta_post(slug: str, m: Meta, request: Request):
     require_admin(request)
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    db.meta_set(slug, m.aktenzeichen.strip()[:50] or None, m.bemerkung.strip()[:500] or None)
+    db.meta_set(slug,
+                None if m.aktenzeichen is None else m.aktenzeichen.strip()[:50],
+                None if m.bemerkung is None else m.bemerkung.strip()[:500])
     return db.meta(slug)
 
 
@@ -740,8 +778,7 @@ def termine_api(bis: str = "2100-12-31", mandate: str = ""):
 
 @app.post("/api/termine")
 def termin_api(t: Termin):
-    import re as _re
-    if not _re.match(r"^\d{4}-\d{2}-\d{2}$", t.datum) or not t.titel.strip():
+    if not _datum_ok(t.datum) or not t.titel.strip():
         raise HTTPException(400, "Datum (JJJJ-MM-TT) und Titel erforderlich")
     if t.mandate and not agent.mandate_path(t.mandate).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
@@ -757,8 +794,13 @@ def termin_del_api(tid: int):
 @app.post("/api/mandates/{slug}/rechnungen/{rid}/zahlung")
 def zahlung_api(slug: str, rid: int, request: Request, status: str = "bezahlt", gezahlt_am: str = ""):
     require_admin(request)
-    import time as _t
-    db.rechnung_zahlstatus(rid, slug, status, gezahlt_am or _t.strftime("%Y-%m-%d"))
+    if status not in ("offen", "bezahlt", "mahnung") or \
+            (gezahlt_am and not _datum_ok(gezahlt_am)):
+        raise HTTPException(400, "Status (offen|bezahlt|mahnung) oder Datum ungültig")
+    if not db.rechnung(rid, slug):
+        raise HTTPException(404, "Rechnung nicht gefunden")
+    db.rechnung_zahlstatus(rid, slug, status, (gezahlt_am or time.strftime("%Y-%m-%d"))
+                           if status == "bezahlt" else "")
     db.audit(_user(request), f"zahlung-{status}", slug, f"R{rid}")
     return db.rechnung(rid, slug)
 
@@ -837,23 +879,24 @@ def suche_api(q: str = ""):
 def export_api(request: Request):
     """Vollständiger Datenexport (offenes Format: JSON + Mandatsordner als ZIP-Pfad)."""
     require_admin(request)
-    import time as _t
     with db.conn() as c:
         daten = {}
         for t in ("settings", "users", "fristen", "kontakte", "zeiten",
-                  "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta"):
-            try:
-                cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
-                daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]
-            except Exception:  # noqa: BLE001
-                daten[t] = []
-    return {"export_datum": _t.strftime("%Y-%m-%d %H:%M"),
+                  "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "audit"):
+            cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+            daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]
+    # Zugangsdaten gehören nicht in eine Exportdatei
+    daten["settings"] = [s for s in daten["settings"] if s["key"] != "api_key"]
+    for p in daten["portal"]:
+        del p["token"]
+    db.audit(_user(request), "datenexport")
+    return {"export_datum": time.strftime("%Y-%m-%d %H:%M"),
             "mandatsverzeichnis": str(agent.MANDATE_DIR), "daten": daten}
 
 
 @app.post("/api/mandates/{slug}/kollision")
 def kollision_api(slug: str, request: Request, gegner: str = ""):
-    """Kollisionsprüfung: andere Mandate mit gleichem Gegner."""
+    """Kollisionsprüfung: Person ist woanders Mandant oder Gegner."""
     require_admin(request)
     return db.kollisionspruefung(slug, gegner)
 
@@ -867,49 +910,52 @@ def audit_api(mandate: str = "", request: Request = None):
 
 @app.get("/api/mandates/{slug}/rechnungen/{rid}/xrechnung")
 def xrechnung_api(slug: str, rid: int):
-    """Rechnung als Factur-X XML (E-Rechnung/ZUGFeRD) zum Download."""
+    """Rechnung als XML-Entwurf (keine gültige E-Rechnung)."""
     from fastapi.responses import Response
     from . import xrechnung
     r = db.rechnung(int(rid), slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
     k = next((k for k in db.kontakte(slug) if k["rolle"] == "mandant"), {})
-    xml = xrechnung.factur_x(r, {"name": "FEE-Agent Kanzlei"},
-                             {"name": k.get("name", slug)})
+    xml = xrechnung.entwurf(r, "FEE-Agent Kanzlei", k.get("name", slug))
     return Response(xml, media_type="application/xml",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{r["nummer"]}-factur-x.xml"'})
+                             f'attachment; filename="{r["nummer"]}-entwurf.xml"'})
 
 
 # ------------------------------------------------------------------ Diktat
 
 @app.post("/api/mandates/{slug}/diktat")
-async def diktat_api(slug: str, file: UploadFile = File(...)):
+def diktat_api(slug: str, file: UploadFile = File(...)):
     """Audio-Diktat transkribieren (whisper CLI, falls installiert)."""
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    import shutil, subprocess, tempfile
-    suffix = Path(file.filename or "diktat").suffix or ".wav"
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tf:
-        tf.write(await file.read())
-        tmp = Path(tf.name)
-    try:
-        if not shutil.which("whisper"):
+    import shutil
+    import subprocess
+    if not shutil.which("whisper"):
+        return JSONResponse(status_code=422, content={
+            "ok": False, "fehler": "whisper nicht installiert – "
+            "pip install openai-whisper oder faster-whisper ins .venv"})
+    # Audio und Abschrift sind vertraulich: Ordner wird immer komplett gelöscht
+    with tempfile.TemporaryDirectory(prefix="fee_") as td:
+        tmp = Path(td) / ("diktat" + (Path(file.filename or "").suffix or ".wav"))
+        tmp.write_bytes(file.file.read())
+        try:
+            r = subprocess.run(["whisper", str(tmp), "--model", "base",
+                                "--language", "de", "--output_format", "txt",
+                                "--output_dir", td],
+                               capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
             return JSONResponse(status_code=422, content={
-                "ok": False, "fehler": "whisper nicht installiert – "
-                "pip install openai-whisper oder faster-whisper ins .venv"})
-        r = subprocess.run(["whisper", str(tmp), "--model", "base",
-                            "--language", "de", "--output_format", "txt",
-                            "--output_dir", str(tmp.parent)],
-                           capture_output=True, text=True, timeout=600)
+                "ok": False, "fehler": "Transkription dauerte zu lange (max. 10 Minuten)"})
         out = tmp.with_suffix(".txt")
-        text = out.read_text(encoding="utf-8") if out.exists() else r.stdout
-        fee_memory.add(p, "notiz", "🎙️ Diktat: " + text.strip()[:2000],
-                       quelle="diktat")
-        return {"ok": True, "text": text.strip()[:4000]}
-    finally:
-        tmp.unlink(missing_ok=True)
+        text = out.read_text(encoding="utf-8").strip() if out.exists() else ""
+    if r.returncode != 0 or not text:
+        return JSONResponse(status_code=422, content={
+            "ok": False, "fehler": "Transkription fehlgeschlagen: " + r.stderr[-300:]})
+    fee_memory.add(p, "notiz", "🎙️ Diktat: " + text, quelle="diktat")
+    return {"ok": True, "text": text}
 
 
 # ------------------------------------------------------------------ Paperless
@@ -922,7 +968,22 @@ def paperless_raus(slug: str, request: Request):
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
     from . import paperless
-    docs = sorted((p / "eingang").iterdir()) if (p / "eingang").exists() else []
+    docs = sorted((d for d in (p / "eingang").glob("*") if d.is_file()),
+                  key=lambda d: d.stat().st_mtime)
     if not docs:
         raise HTTPException(400, "Keine Dokumente im eingang/-Ordner")
     return paperless.an_paperless_senden(docs[-1])
+
+
+# Muss am Dateiende stehen: main() blockiert, spätere Routen gäbe es sonst nicht
+
+def main():
+    import uvicorn
+    port = int(os.environ.get("FEE_AGENT_PORT", "8765"))
+    # An alle Interfaces binden – Zugriff regelt die Middleware (Subnetz-Sperre)
+    print(f"GUI im Netzwerk: http://{LAN['ip']}:{port}  (Subnetz {LAN['subnetz']})")
+    uvicorn.run(app, host="0.0.0.0", port=port)
+
+
+if __name__ == "__main__":
+    main()
