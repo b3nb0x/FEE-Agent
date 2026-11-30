@@ -1,0 +1,62 @@
+import { bereich, datum, dialog, feld, formular, frage, h, karte, knopf, melde, pfad, rest, senden,
+  tabelle } from '../../kern.js';
+
+export async function fristBearbeiten(f) {
+  return await dialog('Frist bearbeiten', [
+    feld('Datum', 'datum', { type: 'date', value: f.datum, required: true }),
+    feld('Text', 'text', { art: 'textarea', value: f.text, maxlength: 500, required: true }),
+    h('p', { class: 'leise' }, 'Erkannte Fristen („auto:") mit dem Original vergleichen. Im Portal erscheinen '
+      + 'sie erst, wenn „auto:" am Anfang entfernt ist. Eine zugehörige Vorfrist wird mitgeändert.')],
+  { pruefe: d => senden(pfad('mandates', f.mandate, 'fristen', f.id), d, 'PUT') });
+}
+
+let mitErledigten = false;
+
+const fristenliste = ({ url, lesen }) => bereich(async neu => {
+  const alle = await lesen(url('fristen'));
+  return karte('Fristen',
+    formular({ class: 'zeile' }, async d => {
+      await senden(url('fristen'), { datum: d.datum, text: d.text, vorfrist_tage: d.vorfrist ? 7 : 0 });
+      melde('Frist eingetragen');
+      await neu();
+    }, feld('Datum', 'datum', { type: 'date', required: true }),
+    feld('Frist', 'text', { required: true, maxlength: 500 }),
+    feld('Vorfrist 7 Tage', 'vorfrist', { type: 'checkbox', checked: true }),
+    h('button', { type: 'submit', class: 'haupt' }, 'Eintragen')),
+    feld('Erledigte anzeigen', 'erledigte', { type: 'checkbox', checked: mitErledigten,
+      onchange: async e => { mitErledigten = e.target.checked; await neu(); } }),
+    tabelle(['Datum', 'Frist', ''], alle.filter(f => mitErledigten || !f.erledigt).map(f => [
+      h('span', { class: f.ueberfaellig && !f.erledigt && 'rot' },
+        datum(f.datum), h('br'), f.erledigt ? 'erledigt' : rest(f.datum)),
+      [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen')],
+      h('div', { class: 'knoepfe' }, f.erledigt
+        ? knopf('Wieder öffnen', async () => { await senden(url('fristen', f.id, 'oeffnen')); await neu(); })
+        : [knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }),
+          knopf('Erledigt', async () => {
+            if (!await frage('Frist erledigt?', `${datum(f.datum)}: ${f.text}`, 'Erledigt', 'haupt')) return;
+            await senden(url('fristen', f.id, 'erledigt'));
+            await neu();
+          })])]), 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.'));
+});
+
+// Ohne slug: Termine ohne Zuordnung anlegen, alle anzeigen
+export const termine = ({ slug = '', lesen }) => bereich(async neu => karte('Termine',
+  formular({ class: 'zeile' }, async d => {
+    await senden('/api/termine', { ...d, mandate: slug });
+    await neu();
+  }, feld('Datum', 'datum', { type: 'date', required: true }),
+  feld('Uhrzeit (optional)', 'uhrzeit', { type: 'time' }),
+  feld('Titel', 'titel', { required: true, maxlength: 200 }),
+  h('button', { type: 'submit' }, 'Eintragen')),
+  tabelle(['Datum', 'Titel', ''], (await lesen('/api/termine?mandate=' + encodeURIComponent(slug))).map(t => [
+    [datum(t.datum), t.uhrzeit && ` ${t.uhrzeit}`],
+    [t.titel, !slug && t.mandate && h('div', { class: 'leise' }, t.mandate)],
+    knopf('Löschen', async () => {
+      if (!await frage('Termin löschen', `${datum(t.datum)}: ${t.titel}`, 'Löschen')) return;
+      await senden(pfad('termine', t.id), undefined, 'DELETE');
+      await neu();
+    })]), 'Keine Termine.')));
+
+export default async function fristen(ctx) {
+  return h('div', {}, await Promise.all([fristenliste(ctx), termine(ctx)]));
+}

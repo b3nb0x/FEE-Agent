@@ -162,3 +162,11 @@ export const RECHTSGEBIETE = ['Arbeitsrecht', 'Erbrecht', 'Familienrecht', 'Miet
 // Nicht gespeicherte Texte, getrennt nach Fall. Nur im Arbeitsspeicher.
 export const entwuerfe = new Map();
 window.addEventListener('beforeunload', e => { if (entwuerfe.size) e.preventDefault(); });
+
+// Teil einer Seite, der sich einzeln neu laden lässt. Andere Formulare bleiben erhalten.
+export async function bereich(bauen) {
+  const el = h('div');
+  const neu = async () => { el.replaceChildren(await bauen(neu)); };
+  await neu();
+  return el;
+}

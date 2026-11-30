@@ -4,10 +4,12 @@ import { dialogeSchliessen, entwuerfe, formular, frage, h, istAdmin, knopf, lese
 import anmeldung from './seiten/anmeldung.js';
 import archiv from './seiten/archiv.js';
 import faelle from './seiten/faelle.js';
+import fall from './seiten/fall.js';
 
 // Adresse → [Seite, Name in der Navigation, nur Admin]
 const SEITEN = {
   faelle: [faelle, 'Fälle'],
+  fall: [fall, ''],
   archiv: [archiv, 'Archiv', true],
 };
 
