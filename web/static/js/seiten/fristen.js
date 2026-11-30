@@ -1,0 +1,31 @@
+// Wiedervorlage und Termine über alle Fälle
+import { bereich, datum, frage, h, karte, knopf, pfad, rest, senden, tabelle } from '../kern.js';
+import { fristBearbeiten, termine } from './fall/fristen.js';
+
+export default async function fristen(ctx) {
+  const liste = await bereich(async neu => {
+    const [alle, faelle] = await Promise.all([ctx.lesen('/api/fristen'), ctx.lesen('/api/mandates')]);
+    const namen = new Map(faelle.map(m => [m.slug, m.anzeigename]));
+    return karte('Offene Fristen', tabelle(['Datum', 'Fall', 'Frist', ''],
+      alle.filter(f => !f.erledigt).map(f => [
+        h('span', { class: f.ueberfaellig && 'rot' }, datum(f.datum), h('br'), rest(f.datum)),
+        namen.has(f.mandate)
+          ? h('a', { href: `#/fall/${encodeURIComponent(f.mandate)}/fristen` }, namen.get(f.mandate))
+          : [f.mandate, h('div', { class: 'rot' }, 'Fall ist archiviert')],
+        [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen')],
+        h('div', { class: 'knoepfe' },
+          knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }),
+          knopf('Erledigt', async () => {
+            if (!await frage('Frist erledigt?', `${namen.get(f.mandate) || f.mandate}\n${datum(f.datum)}: ${f.text}`,
+              'Erledigt', 'haupt')) return;
+            await senden(pfad('mandates', f.mandate, 'fristen', f.id, 'erledigt'));
+            await neu();
+          }))]), 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.'));
+  });
+  return h('div', {}, h('h1', {}, 'Fristen und Termine'),
+    h('p', { class: 'leise' }, 'Automatisch erkannte Fristen können falsch oder unvollständig sein.'),
+    liste, await termine({ ...ctx, slug: '' }),
+    karte('Kalender', h('p', { class: 'leise' }, 'Die Datei enthält Fallnamen und Termintitel, aber keine Fristtexte. '
+      + 'Sie ist eine Momentaufnahme. Nicht ungeprüft in einen Cloud-Kalender importieren.'),
+    h('a', { class: 'knopf', href: '/api/kalender.ics', download: 'fee-agent.ics' }, 'Kalenderdatei herunterladen')));
+}

@@ -5,12 +5,20 @@ import anmeldung from './seiten/anmeldung.js';
 import archiv from './seiten/archiv.js';
 import faelle from './seiten/faelle.js';
 import fall from './seiten/fall.js';
+import fristen from './seiten/fristen.js';
+import suche from './seiten/suche.js';
+import verwaltung from './seiten/verwaltung.js';
+import werkzeuge from './seiten/werkzeuge.js';
 
 // Adresse → [Seite, Name in der Navigation, nur Admin]
 const SEITEN = {
   faelle: [faelle, 'Fälle'],
   fall: [fall, ''],
+  fristen: [fristen, 'Fristen'],
+  suche: [suche, ''],
+  werkzeuge: [werkzeuge, 'Werkzeuge'],
   archiv: [archiv, 'Archiv', true],
+  verwaltung: [verwaltung, 'Verwaltung', true],
 };
 
 const kopf = document.getElementById('kopf');
@@ -25,10 +33,10 @@ function zeigeKopf(aktiv) {
     h('nav', { 'aria-label': 'Hauptmenü' }, Object.entries(SEITEN)
       .filter(([, [, name, admin]]) => name && (!admin || istAdmin()))
       .map(([k, [, name]]) => h('a', { href: '#/' + k, 'aria-current': k === aktiv && 'page' }, name))),
-    SEITEN.suche ? formular({ role: 'search' }, d => {
+    formular({ role: 'search' }, d => {
       if (d.q.trim()) location.hash = '#/suche/' + encodeURIComponent(d.q.trim());
     }, h('input', { name: 'q', type: 'search', placeholder: 'Alle Fälle durchsuchen',
-      'aria-label': 'Alle Fälle durchsuchen' })) : '',
+      'aria-label': 'Alle Fälle durchsuchen' })),
     h('span', { class: 'leise' }, `${zustand.nutzer.user} (${zustand.nutzer.role})`),
     knopf('Abmelden', async () => {
       if (entwuerfe.size && !await frage('Abmelden',
