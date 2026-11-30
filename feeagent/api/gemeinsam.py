@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from .. import db, netconfig
+from .. import agent, db, netconfig
 
 DEFAULT_CONFIG = {
     "endpoint": "http://localhost:8080/v1",
@@ -64,7 +64,9 @@ def sauber(m: BaseModel) -> dict:
 
 
 def fall_ordner(slug: str) -> Path:
-    p = fall_ordner(slug)
+    p = agent.mandate_path(slug)
+    if not p.exists():
+        raise HTTPException(404, "Mandat nicht gefunden")
     return p
 
 

@@ -84,3 +84,34 @@ def paperless_raus(slug: str, request: Request, name: str = ""):
         raise HTTPException(404 if name else 400, "Dokument nicht gefunden")
     db.audit(nutzer(request), "paperless", slug, f.name)
     return paperless.an_paperless_senden(f)
+
+
+@router.get("/api/mandates/{slug}/dokumente")
+def dokumente_liste(slug: str):
+    p = fall_ordner(slug)
+    docs = sorted(originale(p).values(), key=lambda f: f.stat().st_mtime, reverse=True)
+    return [{"name": f.name, "bytes": f.stat().st_size,
+             "datum": date.fromtimestamp(f.stat().st_mtime).isoformat(),
+             "text": volltext_datei(p, f) is not None} for f in docs]
+
+
+@router.get("/api/mandates/{slug}/dokumente/{name}")
+def dokument_laden(slug: str, name: str, request: Request):
+    f = originale(fall_ordner(slug)).get(name)
+    if not f:
+        raise HTTPException(404, "Dokument nicht gefunden")
+    db.audit(nutzer(request), "dokument-abruf", slug, name)
+    # Immer Download, nie im Browser anzeigen: HTML/SVG könnte Skripte enthalten
+    return FileResponse(f, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
+
+
+@router.get("/api/mandates/{slug}/dokumente/{name}/text")
+def dokument_text(slug: str, name: str, request: Request):
+    p = fall_ordner(slug)
+    f = originale(p).get(name)
+    t = volltext_datei(p, f) if f else None
+    if not t:
+        raise HTTPException(404, "Kein Text vorhanden")
+    db.audit(nutzer(request), "dokument-abruf", slug, f"{name} (Text)")
+    return {"text": t.read_text(encoding="utf-8", errors="replace")}

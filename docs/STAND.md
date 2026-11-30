@@ -1,10 +1,14 @@
-# Zwischenstand Neuaufbau (30.11.2026) – NICHT einspielen
-Letzter Testlauf: 117 bestanden, 65 fehlgeschlagen (RecursionError). Als Nächstes:
-1. `api/gemeinsam.py`: `fall_ordner()` ruft sich selbst auf. Muss `agent.mandate_path(slug)` prüfen (404).
-2. `api/dokumente.py`: beim Paperless-Umbau fielen `dokumente_liste`, `dokument_laden`, `dokument_text`
-   weg. Aus `git show 40f55bf:feeagent/server.py` übernehmen (Namen aus `gemeinsam` nutzen).
-3. Gezielt testen, dann einmal alles. Routen gegen 40f55bf vergleichen (gewollt: `chat` → `analysen`).
-4. Oberfläche neu: `web/static/` (ES-Module, `h()`, Hash-Adressen), `anfrage.html` (Platzhalter).
-   Die alte `index.html` läuft mit der strengen CSP nicht. `test_gui.py` anpassen.
-5. Browsertest mit Playwright/Firefox auf getrenntem Testserver, README anpassen.
-Danach diese Datei löschen. Live und GitHub: 340a3e3. Fallstruktur (alte Oberfläche): 40f55bf.
+# Zwischenstand Neuaufbau – NICHT einspielen
+Live und GitHub: 340a3e3. Fallstruktur mit alter Oberfläche: 40f55bf.
+
+- [x] **1 Server:** repariert. 181 Tests bestanden, 1 erwartet offen (`test_seiten_ohne_inline_code`:
+  alte `index.html` hat noch Inline-Code; wird mit Etappe 2 grün, nicht abschwächen).
+  Routen wie 40f55bf, gewollt: `chat` → `analysen` (4 Routen), neu `/anfrage`.
+- [ ] **2 Oberfläche:** Grundgerüst, Anmeldung, Fallübersicht. `web/index.html` neu (ohne Inline-Code),
+  `web/static/` mit ES-Modulen, `h()`, Hash-Adressen. `app.css` ist noch leer. Anfragen beim
+  Verlassen einer Ansicht abbrechen. `test_gui.py` auf die neue Struktur umstellen
+  (Aussagen erhalten, u. a. keine automatische Analyse als Standard).
+- [ ] **3 Fall:** Übersicht, Dokumente, Fristen
+- [ ] **4 Fall:** KI, Schriftverkehr, Abrechnung, Protokoll
+- [ ] **5** Verwaltung, Suche, Werkzeuge, `anfrage.html` (Platzhalter)
+- [ ] **6** Browsertest (Firefox, getrennter Testserver), README, Gesamttest; danach diese Datei löschen
