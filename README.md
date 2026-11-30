@@ -108,21 +108,67 @@ Apache License 2.0 (siehe `LICENSE`)
 
 - **Zugriff:** Das erste Konto wird Admin. Alle weiteren PC-Konten muss ein Admin
   unter „Benutzer" registrieren. Sitzungen enden nach 12 Stunden.
-- **Kein HTTPS:** Passwörter laufen unverschlüsselt durchs Netz. Für den Zugriff
-  von anderen Geräten einen HTTPS-Reverse-Proxy oder ein VPN vorschalten. Hinter
+- **Nur dieser Rechner:** `FEE_BIND=127.0.0.1 ./run.sh` sperrt den direkten
+  Netzwerkzugriff (nicht im Container verwenden).
+- **HTTPS im Netzwerk:** `./tls.sh <LAN-IP>` erzeugt ein selbstsigniertes Zertifikat
+  (397 Tage) in `~/.config/fee-agent/tls`. Danach `FEE_TLS_CERT` und `FEE_TLS_KEY`
+  auf `cert.pem` und `key.pem` setzen. Dann gibt es `http://localhost:8765` nur auf
+  diesem Rechner und `https://<LAN-IP>:8766` (`FEE_TLS_PORT`) im Netzwerk. Beim
+  ersten Aufruf auf jedem Gerät den SHA-256-Fingerabdruck mit der Ausgabe von
+  `tls.sh` vergleichen. Weicht er ab: nicht anmelden. `key.pem` nie weitergeben. Bei
+  neuer IP oder vor Ablauf `tls.sh` erneut ausführen und FEE-Agent neu starten.
+- **Ohne diese Einstellung kein HTTPS:** Passwörter laufen unverschlüsselt durchs
+  Netz. Das gilt auch für die mitgelieferte Docker-Konfiguration; dort einen
+  HTTPS-Reverse-Proxy oder ein VPN vorschalten. Hinter
   Proxy oder Docker-NAT sieht FEE-Agent nur deren IP: Netzsperre und
-  Login-Sperre müssen dort zusätzlich eingerichtet werden (Firewall).
+  Login-Sperre müssen dort zusätzlich eingerichtet werden (Firewall). Ein Proxy
+  muss den ursprünglichen `Host`-Header (mit Port) weitergeben, sonst werden
+  Änderungen als fremde Herkunft abgelehnt.
 - **Cloud-Modelle** erhalten Mandatsinhalte. Vorher Berufsgeheimnis (§ 203 StGB,
-  § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden.
+  § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden. Vor jeder Analyse mit einem
+  erkennbar externen Endpoint ist eine Bestätigung nötig. Ein lokaler Proxy, der
+  an die Cloud weiterleitet, wird nicht erkannt.
 - **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet,
   Wochenenden und Feiertage (§ 193 BGB) verschieben bewusst nichts. Zustellung,
   Fristbeginn und Vollständigkeit immer selbst prüfen.
 - **Recherche:** Das Modell hat keinen Zugriff auf Gesetzes- oder
   Urteilsdatenbanken. Jede Fundstelle selbst prüfen.
 - **Kollisionsprüfung** vergleicht nur eingetragene Kontakte (Mandant/Gegner).
-- **XML-Entwurf** ist keine gültige XRechnung/ZUGFeRD-Rechnung.
-- **Portal-Link:** zeigt ohne Anmeldung Sachverhalt, Fristen und die letzten
-  Handnotizen. Vor dem Versenden prüfen, ob interne Notizen enthalten sind.
+- **Rechnungen:** Pflichtangaben vorher unter „Einstellungen" (Kanzlei) und im
+  Mandat (Empfänger) speichern. Sie werden in der Rechnung festgeschrieben. Nur
+  Deutschland, Zeithonorar, 19 % USt. oder § 19 UStG. Storno, Auslagen, Vorschüsse
+  und Auslandsfälle fehlen. Steuerlich und nach § 10 RVG prüfen lassen.
+- **XRechnung (ungeprüft):** Der Export wurde noch nicht mit dem offiziellen
+  [KoSIT-Validator](https://github.com/itplr-kosit/validator) geprüft. **Jede Datei vor
+  dem Versand damit prüfen.** Der Validator prüft nicht die steuerliche Richtigkeit.
+- **Portal-Link:** zeigt ohne Anmeldung den Abschnitt „## Sachverhalt" der Akte
+  und offene Fristen (keine Notizen, Vorfristen oder ungeprüften Auto-Fristen).
+  Gilt 30 Tage und kann gesperrt werden. Ältere Links ohne Ablauf sind ungültig.
+- **Grenzen:** Uploads bis 50 MB (`FEE_MAX_UPLOAD_MB`), Mandatsanfragen
+  höchstens 5 pro Stunde und Gerät.
+- **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
+  Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
+
+## Sicherung und Wiederherstellung
+
+„Sicherung erstellen" (nur Admin) legt Datenbank und alle Mandate samt Archiv als
+ZIP neben die Datenbank in `sicherungen/` (`FEE_BACKUP_DIR`). Mit
+Passwort wird sie per GnuPG (AES-256) verschlüsselt (`.zip.gpg`) und zur Kontrolle
+wieder entschlüsselt. **Das Passwort wird nicht gespeichert: Ohne Passwort ist die
+Sicherung verloren.** Ohne Passwort bleibt die ZIP unverschlüsselt. Die Sicherung
+enthält auch den API-Key und liegt auf demselben Rechner: regelmäßig extern
+kopieren. TLS-Schlüssel und Systemdienst sind nicht enthalten. Während der Sicherung
+keine Dokumente hochladen. Alte Sicherungen werden nicht automatisch gelöscht.
+
+Verschlüsselte Sicherung zuerst in einem privaten Ordner entschlüsseln:
+`umask 077; gpg --output sicherung.zip --decrypt fee-….zip.gpg` (Klartext danach
+wieder löschen).
+
+Wiederherstellen: FEE-Agent beenden, aktuelle Daten beiseitelegen (auch
+`feeagent.db-wal` und `feeagent.db-shm`), ZIP in einen leeren, privaten Ordner
+entpacken, `feeagent.db` an den Ort der Datenbank und den Inhalt von `mandate/`
+in das Mandatsverzeichnis kopieren, Zugriffsrechte auf den eigenen Nutzer
+beschränken und FEE-Agent starten. Das vorab mit Testdaten üben.
 
 ## Tests
 

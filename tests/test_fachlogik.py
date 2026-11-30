@@ -4,9 +4,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from conftest import stammdaten
+
 
 def _mandat(client, slug="tf"):
     client.post("/api/mandates", json={"slug": slug, "anzeigename": "T"})
+    stammdaten(client, slug)
 
 
 def test_fristen_und_wiedervorlage(client):
@@ -271,8 +274,8 @@ def test_audit_anfrage_xrechnung(client, test_env):
     client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "", "api_key": "", "stundensatz": "100"})
     rid = client.post("/api/mandates/tf/rechnungen").json()["id"]
     x = client.get(f"/api/mandates/tf/rechnungen/{rid}/xrechnung")
-    assert x.status_code == 200 and "RechnungsEntwurf" in x.text
-    assert "Mandant X" in x.text
+    assert x.status_code == 200 and "xrechnung_3.0" in x.text
+    assert "Käufer &lt;GmbH&gt;" in x.text
 
 
 def test_diktat_ohne_whisper_klare_meldung(client, tmp_path):

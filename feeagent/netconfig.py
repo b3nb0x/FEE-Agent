@@ -10,6 +10,7 @@ Zusätzlich per Env: FEE_TRUSTED_NETS="10.0.0.0/24,192.168.1.0/24"
 import ipaddress
 import os
 import socket
+from urllib.parse import urlsplit
 
 _PREFIX_LEN = 24
 _DOCKER_NETS = ("172.16.0.0/12", "192.168.0.0/16")
@@ -46,6 +47,25 @@ def lan_info() -> dict:
     finally:
         s.close()
     return {"ip": ip, "subnetz": str(_netz(ip))}
+
+
+def endpoint_gueltig(url: str) -> bool:
+    """Nur http(s) mit Host – urllib würde sonst auch file:// öffnen."""
+    try:
+        u = urlsplit(url)
+        return u.scheme in ("http", "https") and bool(u.hostname)
+    except ValueError:
+        return False
+
+
+def endpoint_extern(url: str) -> bool:
+    """True, wenn Daten das eigene Netz verlassen können (im Zweifel True)."""
+    host = (urlsplit(url).hostname or "") if endpoint_gueltig(url) else ""
+    try:
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback)
+    except ValueError:
+        return not host or "." in host  # "localhost", "ollama" = lokal
 
 
 def client_allowed(client_ip: str, subnetz_ip: str) -> bool:

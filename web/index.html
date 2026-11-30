@@ -58,6 +58,37 @@
   .hint { color:var(--dim); font-size:12px; }
   .ok { color:#3fb950; } .err { color:var(--red); }
   .frist { color:var(--red); font-weight:600; }
+  textarea { background:var(--bg); color:var(--text); border:1px solid var(--border);
+             border-radius:8px; padding:9px; width:100%; font:14px/1.5 system-ui,sans-serif; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  body:not(.ist-admin) .nur-admin { display:none !important; }
+  .warnung { border:1px solid var(--gold); border-radius:8px; padding:10px; margin:10px 0;
+             color:var(--gold); font-size:13px; }
+  .warnung.hidden { display:none; }
+  #sprung { position:sticky; top:0; z-index:5; display:flex; gap:6px; overflow-x:auto;
+            padding:8px 0; margin-bottom:10px; background:var(--bg); }
+  #sprung a { color:var(--text); background:var(--panel); border:1px solid var(--border);
+              border-radius:20px; padding:6px 12px; font-size:12px; text-decoration:none;
+              white-space:nowrap; }
+  #tab-arbeit .panel { scroll-margin-top:56px; overflow-x:auto; }
+  #toasts { position:fixed; right:16px; bottom:16px; z-index:30; max-width:min(380px,90vw); }
+  .toast { background:var(--panel); border:1px solid #3fb950; border-radius:8px;
+           padding:12px; margin-top:8px; font-size:14px; }
+  .toast.fehler { border-color:var(--red); }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--border);
+           border-radius:12px; padding:18px; width:min(480px,92vw); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  @media (max-width:800px) {
+    #layout { flex-direction:column-reverse; }
+    aside { width:auto; min-width:0; max-height:none; border-right:0;
+            border-top:1px solid var(--border); }
+    nav { margin-left:0; flex-wrap:wrap; }
+    main { padding:12px; }
+    .row { flex-wrap:wrap; }
+    .row > div { flex:1 1 100% !important; }
+    .panel { overflow-x:auto; padding:14px; }
+  }
 </style>
 </head>
 <body>
@@ -76,7 +107,7 @@
     <button id="nav-mandate" class="active" onclick="showTab('mandate')">Mandate</button>
     <button id="nav-arbeit" onclick="showTab('arbeit')">Fallbearbeitung</button>
     <button id="nav-benutzer" class="hidden" onclick="showTab('benutzer')">Benutzer</button>
-    <button id="nav-einst" onclick="showTab('einst')">Einstellungen</button>
+    <button id="nav-einst" class="nur-admin" onclick="showTab('einst')">Einstellungen</button>
     <button class="btn small" onclick="logout()">Abmelden</button>
   </nav>
 </header>
@@ -89,9 +120,39 @@
          onkeydown="if(event.key==='Enter')doLogin()"></div></div>
     <button class="btn" onclick="doLogin()">Anmelden</button>
     <span id="l-msg"></span>
-    <div class="hint">Linux-Konto des Rechners. Der erste Login wird Admin.</div>
+    <div class="hint">Linux-Konto dieses Rechners. Weitere Konten gibt ein Admin frei.</div>
   </div>
 </div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+<dialog id="sicherung-dialog">
+  <form onsubmit="event.preventDefault(); sichern()">
+    <h2>Sicherung erstellen</h2>
+    <label class="hint">Passwort (mind. 12 Zeichen, leer = unverschlüsselt)
+      <input type="password" id="si-pass" autocomplete="new-password"></label>
+    <label class="hint">Passwort wiederholen
+      <input type="password" id="si-pass2" autocomplete="new-password"></label>
+    <div class="warnung">Passwort sicher aufbewahren. Ohne Passwort kann niemand die
+      Sicherung wiederherstellen.</div>
+    <div class="row">
+      <button class="btn" type="submit">Sichern</button>
+      <button class="btn ghost" type="button" onclick="sicherungSchliessen()">Abbrechen</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="frist-dialog">
+  <form onsubmit="event.preventDefault(); fristSpeichern()">
+    <h2>Frist bearbeiten</h2>
+    <label class="hint">Datum <input type="date" id="fd-datum" required></label>
+    <label class="hint">Text <textarea id="fd-text" rows="4" maxlength="500" required></textarea></label>
+    <div class="hint">Erkannte Fristen (auto) mit dem Original vergleichen. Geht erst ins
+      Portal, wenn „auto:" am Anfang entfernt ist. Eine zugehörige Vorfrist wird angepasst.</div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" type="submit">Speichern</button>
+      <button class="btn ghost" type="button" onclick="$('frist-dialog').close()">Abbrechen</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="layout">
 <aside>
@@ -100,8 +161,12 @@
   <h3>📅 Termine</h3>
   <div id="termin-list"><div class="hint">lädt …</div></div>
   <div class="row" style="margin-top:6px">
-    <input id="t-neu" placeholder="Neuer Termin: JJJJ-MM-TT HH:MM Titel"
-           onkeydown="if(event.key==='Enter')addTermin()" style="font-size:12px">
+    <input id="t-datum" type="date" aria-label="Datum des Termins">
+    <input id="t-zeit" type="time" aria-label="Uhrzeit (optional)">
+  </div>
+  <div class="row">
+    <input id="t-neu" placeholder="Neuer Termin" maxlength="200"
+           onkeydown="if(event.key==='Enter')addTermin()">
     <button class="btn small" onclick="addTermin()">+</button>
   </div>
 </aside>
@@ -118,8 +183,11 @@
       <div class="hint">Ordner: JJJJ-MM-TT_&lt;Slug&gt;_&lt;Name&gt; mit eingang/, dokumente/, notizen/</div>
       <div id="m-msg"></div>
       <div class="hint" style="margin-top:8px">
-        <button class="btn small ghost" onclick="exportDaten()">💾 Vollständigen Datenexport (JSON)</button>
-        <span class="hint">alle Mandate, Fristen, Zeiten, Rechnungen, Vorlagen – offenes Format</span>
+        <button class="btn small nur-admin" onclick="sicherungOeffnen()">🛟 Sicherung erstellen</button>
+        <button class="btn small ghost nur-admin" onclick="exportDaten()">Datenbank als JSON</button>
+        <button class="btn small ghost" onclick="kalender()">📅 Kalender (ICS)</button>
+        <div class="hint nur-admin">Sicherung = Datenbank und alle Mandatsordner auf diesem Rechner.
+          Mit Passwort verschlüsseln und regelmäßig auf ein externes Medium kopieren.</div>
       </div>
     </div>
     <div class="panel">
@@ -151,10 +219,16 @@
       <table><thead><tr><th>Mandat</th><th>Status</th><th>Nächste Frist</th><th></th></tr></thead>
       <tbody id="m-list"></tbody></table>
     </div>
+    <div class="panel nur-admin">
+      <h2>Archiv</h2>
+      <table><tbody id="archiv-list"></tbody></table>
+    </div>
   </section>
 
   <!-- FALLBEARBEITUNG -->
   <section id="tab-arbeit" class="hidden">
+    <div id="sprung" role="navigation" aria-label="Bereiche"></div>
+    <div id="kein-mandat" class="warnung hidden">Bitte zuerst unter „Mandate" ein Mandat anlegen.</div>
     <div class="panel">
       <h2>Fallbearbeitung</h2>
       <div class="row">
@@ -168,16 +242,33 @@
       <div class="row">
         <div><label class="hint">Dokument hochladen (PDF/Word/Excel/Bild → OCR)
           <input type="file" id="a-file" onchange="uploadDoc()"></label></div>
-        <div style="flex:0"><label class="hint"><input type="checkbox" id="a-auto" checked>
+        <div style="flex:0"><label class="hint"><input type="checkbox" id="a-auto">
           Analyse automatisch starten</label></div>
       </div>
       <div id="a-docinfo" class="hint"></div>
     </div>
     <div class="panel">
+      <h2>Dokumente</h2>
+      <table><tbody id="dok-list"></tbody></table>
+      <pre id="dok-text" class="hint" style="white-space:pre-wrap;max-height:50vh;overflow:auto"></pre>
+    </div>
+    <div class="panel">
+      <h2>Akte</h2>
+      <textarea id="akte" rows="10" aria-label="Akte" oninput="akteGeaendert()"></textarea>
+      <div class="hint">Wird von der KI-Analyse gelesen (Anfang, 8.000 Zeichen). ⚠️ Der Abschnitt
+        „## Sachverhalt" erscheint im Mandantenportal. Frühere Fassungen liegen in versionen/.</div>
+      <div style="margin-top:8px"><button class="btn small" onclick="akteSpeichern()">Akte speichern</button>
+        <span id="akte-msg" class="hint"></span></div>
+    </div>
+    <div class="panel">
+      <h2>KI-Analyse</h2>
+      <div id="cloud-warnung" class="warnung hidden">⚠️ Cloud-Modell eingestellt: Eine Analyse
+        überträgt Mandatsinhalte an den Anbieter. Vorher Verschwiegenheitspflicht und
+        Datenschutz klären.</div>
       <div class="row">
         <div><input id="a-question" placeholder="Anliegen, z. B.: Analysiere die Nebenkostenabrechnung"
              onkeydown="if(event.key==='Enter')runWorkflow()"></div>
-        <div style="flex:0"><button class="btn" onclick="runWorkflow()">Analysieren</button></div>
+        <div style="flex:0"><button class="btn" id="a-start" onclick="runWorkflow()">Analysieren</button></div>
       </div>
       <div class="hint" id="a-status"></div>
       <div class="chatlog" id="a-log"></div>
@@ -222,14 +313,21 @@
     </div>
     <div class="panel">
       <h2>Rechnungen</h2>
+      <div class="nur-admin">
+        <div id="empfaenger-felder"></div>
+        <div class="hint" style="margin-bottom:8px">Vor dem Erstellen speichern: Die Daten werden in die
+          Rechnung übernommen und dort nicht mehr geändert. Für die XRechnung ist die E-Mail nötig,
+          für Behörden meist die Leitweg-ID als Referenz.</div>
+        <button class="btn small ghost" onclick="empfaengerSpeichern()">Empfänger speichern</button>
+      </div>
       <div class="row">
-        <div style="flex:0"><label class="hint">Stundensatz (€)
+        <div style="flex:0"><label class="hint">Stundensatz (€, netto)
           <input id="r-satz" placeholder="z. B. 120" style="width:100px"></label></div>
         <div style="align-self:flex-end">
           <button class="btn" onclick="rechnungErstellen()">Rechnung aus abgerechneten Zeiten</button>
         </div>
       </div>
-      <table><thead><tr><th>Nummer</th><th>Datum</th><th>Zeit</th><th>Betrag</th><th>Status</th><th></th></tr></thead><tbody id="r-list"></tbody></table>
+      <table><thead><tr><th>Nummer</th><th>Datum</th><th>Zeit</th><th>Netto</th><th>Status</th><th></th></tr></thead><tbody id="r-list"></tbody></table>
       <pre id="r-detail" class="hint" style="white-space:pre-wrap"></pre>
     </div>
     <div class="panel">
@@ -265,6 +363,8 @@
           Vorfrist 7 T.</label></div>
         <div style="flex:0"><button class="btn" onclick="addFrist()">Hinzufügen</button></div>
       </div>
+      <label class="hint"><input type="checkbox" id="f-alle" style="width:auto" onchange="loadFristen()">
+        Erledigte anzeigen</label>
       <table><tbody id="f-list"></tbody></table>
     </div>
     <div class="panel">
@@ -340,6 +440,17 @@
       <span id="s-msg"></span>
     </div>
     <div class="panel">
+      <h2>Kanzlei und Rechnungen</h2>
+      <div id="kanzlei-felder"></div>
+      <label class="hint">Umsatzsteuer <select id="kz-steuer">
+        <option value="">— bitte wählen —</option>
+        <option value="19">19 % Umsatzsteuer</option>
+        <option value="klein">Kleinunternehmer (§ 19 UStG)</option></select></label>
+      <div class="hint" style="margin:8px 0">Steuernummer oder USt-IdNr. ist Pflicht. Nur für deutsche
+        Kanzleien und Empfänger. Die richtige Auswahl steuerlich klären.</div>
+      <button class="btn" onclick="kanzleiSpeichern()">Kanzleidaten speichern</button>
+    </div>
+    <div class="panel">
       <h2>Über F.E.E. Agent</h2>
       <div class="hint">
         Eigenständiger juristischer Master-Agent. Orchestriert Subagenten:
@@ -355,11 +466,50 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const api = (p, o) => fetch(p, o).then(r => {
-  if (r.status === 401) { $('overlay').classList.remove('hidden'); throw new Error('401'); }
-  if (r.status === 403) throw new Error('Admin-Rechte erforderlich');
-  return r.json();
+const STILL = ['401', 'veraltet'];  // erwartete Abbrüche, keine Meldung nötig
+
+// Einzige Stelle für Serverantworten. Antworten zu einem inzwischen nicht mehr
+// gewählten Mandat werden verworfen, damit nie fremde Mandatsdaten erscheinen.
+async function api(p, o){
+  let r;
+  try { r = await fetch(p, o); }
+  catch(e){ throw new Error('Server nicht erreichbar'); }
+  if(r.status === 401){ $('overlay').classList.remove('hidden'); throw new Error('401'); }
+  let j;
+  try { j = await r.json(); } catch(e){ throw new Error('Serverfehler ('+r.status+')'); }
+  if(Array.isArray(j.detail)) j.detail = 'Eingabe ungültig';
+  if(r.status === 403) throw new Error(j.detail || 'Keine Berechtigung');
+  if(r.status >= 500) throw new Error(j.detail || 'Serverfehler');
+  const m = !(o && o.method) && p.match(/^\/api\/(?:mandates\/|audit\?mandate=)([^\/?]+)/);
+  if(m && decodeURIComponent(m[1]) !== $('a-mandate').value) throw new Error('veraltet');
+  return j;
+}
+const jsonPost = (p, daten, method='POST') => api(p, {method,
+  headers:{'Content-Type':'application/json'}, body: JSON.stringify(daten)});
+
+function toast(text, fehler){
+  const d = document.createElement('div');
+  d.className = 'toast' + (fehler ? ' fehler' : '');
+  d.textContent = text;
+  $('toasts').appendChild(d);
+  setTimeout(()=>d.remove(), fehler ? 10000 : 5000);
+}
+window.addEventListener('unhandledrejection', e=>{
+  const m = (e.reason && e.reason.message) || 'Unbekannter Fehler';
+  if(!STILL.includes(m)) toast(m, true);
+  e.preventDefault();
 });
+
+const zwei = n => String(n).padStart(2,'0');
+function heute(){  // Ortszeit: toISOString() liefert nachts das falsche Datum
+  const d = new Date();
+  return `${d.getFullYear()}-${zwei(d.getMonth()+1)}-${zwei(d.getDate())}`;
+}
+const datumDe = d => /^\d{4}-\d{2}-\d{2}$/.test(d||'') ? d.split('-').reverse().join('.') : esc(d||'');
+function rest(d){
+  const n = Math.round((Date.parse(d) - Date.parse(heute())) / 86400000);
+  return n < 0 ? `${-n} T. überfällig` : n === 0 ? 'HEUTE' : n === 1 ? 'morgen' : `in ${n} T.`;
+}
 let ME = {user:'', role:''};
 
 function showTab(t, slug){
@@ -367,10 +517,10 @@ function showTab(t, slug){
     $('tab-'+x).classList.toggle('hidden', x!==t);
     $('nav-'+x).classList.toggle('active', x===t);
   });
-  if(t==='mandate'){ loadMandates(); loadWiedervorlage(); }
+  if(t==='mandate'){ loadMandates(); loadWiedervorlage(); loadArchiv(); }
   if(t==='arbeit') return loadMandateSelect(slug);
   if(t==='benutzer') loadUsers();
-  if(t==='einst') loadSettings();
+  if(t==='einst'){ loadSettings(); loadKanzlei(); }
 }
 
 async function doLogin(){
@@ -384,12 +534,15 @@ async function doLogin(){
 }
 
 async function logout(){
+  if(akteOffen() && !confirm('Nicht gespeicherte Änderungen an einer Akte verwerfen?')) return;
   await fetch('/api/logout', {method:'POST'});
+  for(const k in AKTEN) delete AKTEN[k];
   location.reload();  // keine Mandatsdaten des Vorgängers im Browser lassen
 }
 
 function initUser(j){
   ME = j; $('who').textContent = j.user + ' (' + j.role + ')';
+  document.body.classList.toggle('ist-admin', j.role === 'admin');
   $('nav-benutzer').classList.toggle('hidden', j.role !== 'admin');
   $('overlay').classList.add('hidden');
   showTab('mandate'); loadTodo(); loadTermine();
@@ -410,21 +563,24 @@ async function registerUser(){
   const r = await api('/api/users', {method:'POST',
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify({username:$('u-name').value, role:$('u-role').value})});
-  $('u-name').value = '';
-  if(r.ok) loadUsers();
+  if(!r.ok){ toast(r.detail||'Fehler', true); return; }
+  $('u-name').value = ''; toast('Konto freigegeben'); loadUsers();
 }
 
 async function setRole(n, role){
   const r = await api('/api/users/role', {method:'POST',
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify({username:n, role})});
-  if(r.ok) loadUsers();
+  if(!r.ok) toast(r.detail||'Fehler', true);
+  loadUsers();
 }
 
 async function removeUser(n){
+  if(!confirm(`Zugriff für "${n}" entziehen? Das PC-Konto selbst bleibt bestehen.`)) return;
   const r = await api('/api/users/remove', {method:'POST',
-    headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:n})});
-  if(r.ok) loadUsers();
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:n, role:''})});
+  if(!r.ok) toast(r.detail||'Fehler', true);
+  loadUsers();
 }
 
 async function rvgBerechnen(){
@@ -475,16 +631,64 @@ async function loadMandates(){
   const ms = await api('/api/mandates');
   $('m-list').innerHTML = ms.length ? ms.map(m =>
     `<tr><td>${esc(m.slug)}</td><td>${esc(m.status)}</td>
-     <td class="${m.naechste_frist?'frist':''}">${m.naechste_frist||'–'}</td>
+     <td class="${m.naechste_frist?'frist':''}">${m.naechste_frist?`${datumDe(m.naechste_frist)} <span class="hint">${rest(m.naechste_frist)}</span>`:'–'}</td>
      <td><button class="btn small ghost" onclick="openArbeit('${m.slug}')">Öffnen</button>
-         ${ME.role==='admin'?`<button class="btn small ghost" onclick="deleteMandate('${m.slug}')">Löschen</button>
-         <button class="btn small ghost" onclick="portalLink('${m.slug}')">Portal</button>`:''}</td></tr>`
+         ${ME.role==='admin'?`<button class="btn small ghost" onclick="deleteMandate('${m.slug}')">Archivieren</button>
+         <button class="btn small ghost" onclick="portalLink('${m.slug}')">Portal-Link</button>
+         <button class="btn small ghost" onclick="portalSperren('${m.slug}')">Portal sperren</button>`:''}</td></tr>`
   ).join('') : '<tr><td colspan="4" class="hint">Noch keine Mandate</td></tr>';
+}
+
+async function portalSperren(slug){
+  if(!confirm(`Portal-Link für "${slug}" sperren? Der bisherige Link funktioniert dann nicht mehr.`)) return;
+  const r = await api(`/api/mandates/${slug}/portal`, {method:'DELETE'});
+  toast(r.ok ? 'Portal-Link gesperrt' : r.detail, !r.ok);
+}
+
+async function loadArchiv(){
+  if(ME.role !== 'admin') return;
+  const as = await api('/api/archiv');
+  $('archiv-list').innerHTML = as.length ? as.map(a =>
+    `<tr><td>${esc(a.slug)}</td><td class="hint">archiviert am ${datumDe(a.datum)}</td>
+     <td><button class="btn small ghost" data-name="${esc(a.name)}"
+       onclick="wiederherstellen(this.dataset.name)">Wiederherstellen</button></td></tr>`
+  ).join('') : '<tr><td class="hint">Archiv ist leer</td></tr>';
+}
+
+async function wiederherstellen(name){
+  const r = await api(`/api/archiv/${encodeURIComponent(name)}/wiederherstellen`, {method:'POST'});
+  toast(r.ok ? `"${r.slug}" wiederhergestellt` : r.detail, !r.ok);
+  loadMandates(); loadArchiv();
+}
+
+function sicherungSchliessen(){
+  $('si-pass').value = $('si-pass2').value = '';
+  $('sicherung-dialog').close();
+}
+function sicherungOeffnen(){
+  $('si-pass').value = $('si-pass2').value = '';
+  $('sicherung-dialog').showModal();
+}
+async function sichern(){
+  const passwort = $('si-pass').value;
+  if(passwort !== $('si-pass2').value){ toast('Die Passwörter sind verschieden', true); return; }
+  if(passwort && passwort.length < 12){ toast('Mindestens 12 Zeichen', true); return; }
+  if(!passwort && !confirm('Wirklich unverschlüsselt sichern? Die Datei enthält alle Mandatsdaten.')) return;
+  sicherungSchliessen();
+  toast('Sicherung läuft …');
+  const r = await jsonPost('/api/sicherung', {passwort});
+  toast(r.ok ? `${r.verschluesselt?'Verschlüsselte':'Unverschlüsselte'} Sicherung erstellt (${(r.bytes/1048576).toFixed(1)} MB): ${r.datei}` : r.detail, !r.ok);
+}
+
+function kalender(){
+  if(confirm('Der Kalender enthält Mandatsnamen und Termintitel. Nicht in einen Cloud-Kalender '
+    + 'importieren, solange der Datenschutz nicht geklärt ist. Herunterladen?'))
+    location.href = '/api/kalender.ics';
 }
 
 async function portalLink(slug){
   const r = await api(`/api/mandates/${slug}/portal`, {method:'POST'});
-  if(r.ok){ prompt('Portal-Link für den Mandanten (verschicken):', location.origin + r.url); }
+  if(r.ok){ prompt(`Portal-Link (ohne Anmeldung, gültig bis ${datumDe(r.gueltig_bis)}). Zeigt den Abschnitt „Sachverhalt" und geprüfte Fristen – vor dem Verschicken selbst öffnen:`, location.origin + r.url); }
   else alert(r.detail||'Fehler');
 }
 
@@ -493,10 +697,11 @@ async function deleteMandate(slug){
   const r = await api('/api/mandates/'+slug, {method:'DELETE'});
   $('m-msg').innerHTML = r.ok ? `<span class="ok">Archiviert: ${r.archiv}</span>`
     : `<span class="err">Fehler: ${r.detail||'?'}</span>`;
-  loadMandates();
+  loadMandates(); loadArchiv();
 }
 
 async function createMandate(){
+  if(!$('m-slug').value.trim()){ toast('Bitte einen Kurznamen eingeben', true); return; }
   const r = await api('/api/mandates', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({slug:$('m-slug').value, anzeigename:$('m-name').value})});
   $('m-msg').innerHTML = r.ok ? '<span class="ok">Angelegt: '+r.slug+'</span>'
@@ -544,9 +749,27 @@ function logge(s, html){
   if(s === $('a-mandate').value) zeigeLog();
 }
 
+// Beim Wechsel alles leeren: weder alte Anzeigen noch halb ausgefüllte
+// Felder dürfen im neuen Mandat landen.
+let GEWAEHLT = null;
+function mandatGewechselt(s){
+  if(s === GEWAEHLT) return;
+  GEWAEHLT = s;
+  ['f-list','k-list','n-list','z-list','r-list','bea-list','audit-list','dok-list','dok-text',
+   'r-detail','a-memory','a-docinfo','bea-msg','d-msg','a-status','z-summe','akte-msg']
+    .forEach(id=>$(id).textContent = '');
+  ['a-question','a-az','f-text','n-text','z-text','z-min','k-name','k-kontakt','bea-titel',
+   'bea-empf','a-file','d-file','akte'].forEach(id=>$(id).value = '');
+  felderSetzen('em-', EMPF_FELDER, {});
+  if($('frist-dialog').open) $('frist-dialog').close();
+}
+
 async function loadMandateDetail(){
-  const s = $('a-mandate').value; if(!s) return;
-  zeigeLog();
+  const s = $('a-mandate').value;
+  mandatGewechselt(s);
+  $('kein-mandat').classList.toggle('hidden', !!s);
+  if(!s) return;
+  zeigeLog(); pruefeCloud(); loadDokumente(); loadAkte(); loadEmpfaenger();
   const d = await api('/api/mandates/'+s);
   const meta = await api(`/api/mandates/${s}/meta`);
   if(s !== $('a-mandate').value) return;  // inzwischen gewechselt
@@ -555,14 +778,74 @@ async function loadMandateDetail(){
   loadNotes(); loadFristen(); loadKontakte(); loadZeiten(); loadRechnungen(); loadVorlagen(); loadBea(); loadAudit();
 }
 
+async function pruefeCloud(){
+  let extern = true;  // im Zweifel warnen
+  try { extern = (await api('/api/settings')).extern !== false; } catch(e){}
+  $('cloud-warnung').classList.toggle('hidden', !extern);
+  return extern;
+}
+
+async function loadDokumente(){
+  const s = $('a-mandate').value; if(!s) return;
+  const ds = await api(`/api/mandates/${s}/dokumente`);
+  $('dok-list').innerHTML = ds.length ? ds.map(d =>
+    `<tr><td>${esc(d.name)}</td><td class="hint">${datumDe(d.datum)} · ${Math.ceil(d.bytes/1024)} KB</td>
+     <td><a class="btn small ghost" style="text-decoration:none" download
+        href="/api/mandates/${s}/dokumente/${encodeURIComponent(d.name)}">Original</a>
+     ${d.text ? `<button class="btn small ghost" data-name="${esc(d.name)}"
+        onclick="zeigeText(this.dataset.name)">Text</button>` : '<span class="err">kein Text</span>'}</td></tr>`
+  ).join('') : '<tr><td class="hint">Noch keine Dokumente</td></tr>';
+}
+
+async function zeigeText(name){
+  const s = $('a-mandate').value;
+  const r = await api(`/api/mandates/${s}/dokumente/${encodeURIComponent(name)}/text`);
+  $('dok-text').textContent = r.detail || `${name}\n\n${r.text}`;
+}
+
+// Nicht gespeicherte Akten bleiben je Mandat erhalten
+const AKTEN = {};
+const akteOffen = () => Object.values(AKTEN).some(a=>a.offen);
+window.addEventListener('beforeunload', e=>{ if(akteOffen()) e.preventDefault(); });
+
+async function loadAkte(){
+  const s = $('a-mandate').value; if(!s) return;
+  if(!(AKTEN[s] && AKTEN[s].offen)){
+    $('akte').disabled = true;  // erst nach dem Laden bearbeitbar
+    const a = await api(`/api/mandates/${s}/akte`);
+    if(a.detail) throw new Error(a.detail);
+    if(!(AKTEN[s] && AKTEN[s].offen)) AKTEN[s] = {...a, offen:false};
+  }
+  $('akte').value = AKTEN[s].text;
+  $('akte').disabled = false;
+  $('akte-msg').textContent = AKTEN[s].offen ? 'Nicht gespeichert' : '';
+}
+
+function akteGeaendert(){
+  const a = AKTEN[$('a-mandate').value]; if(!a) return;
+  a.text = $('akte').value; a.offen = true;
+  $('akte-msg').textContent = 'Nicht gespeichert';
+}
+
+async function akteSpeichern(){
+  const s = $('a-mandate').value, a = AKTEN[s]; if(!a || !a.offen) return;
+  const text = a.text;
+  const r = await jsonPost(`/api/mandates/${s}/akte`, {text, stand:a.stand}, 'PUT');
+  if(!r.ok){ toast(r.detail||'Fehler', true); return; }
+  a.stand = r.stand;
+  a.offen = a.text !== text;  // während des Speicherns weitergetippt?
+  toast(`Akte "${s}" gespeichert`);
+  if(s === $('a-mandate').value) $('akte-msg').textContent = a.offen ? 'Nicht gespeichert' : '';
+}
+
 async function diktat(){
   const s=$('a-mandate').value, f=$('d-file').files[0]; if(!s||!f) return;
   $('d-msg').textContent='Transkribiere …';
   const fd=new FormData(); fd.append('file',f);
-  const r=await fetch(`/api/mandates/${s}/diktat`,{method:'POST',body:fd});
-  const j=await r.json();
+  const j=await api(`/api/mandates/${s}/diktat`,{method:'POST',body:fd});
+  if(s !== $('a-mandate').value){ toast(`Diktat für "${s}": ${j.ok?'gespeichert':(j.fehler||j.detail)}`, !j.ok); return; }
   $('d-msg').innerHTML = j.ok ? '<span class="ok">✓ '+esc(j.text.slice(0,300))+'</span>'
-    : '<span class="err">✗ '+esc(j.fehler||'?')+'</span>';
+    : '<span class="err">✗ '+esc(j.fehler||j.detail||'?')+'</span>';
 }
 
 async function loadAudit(){
@@ -653,7 +936,7 @@ async function loadRechnungen(){
      <button class="btn small ghost" onclick="setZahlung(${r.id},'mahnung')">Mahnung</button>
      <button class="btn small ghost" onclick="zeigeRechnung(${r.id})">Details</button>
      <button class="btn small ghost" onclick="window.open('/api/mandates/${s}/rechnungen/${r.id}/druck')">PDF</button>
-     <button class="btn small ghost" onclick="window.open('/api/mandates/${s}/rechnungen/${r.id}/xrechnung')" title="Keine gültige E-Rechnung">XML-Entwurf</button></td></tr>`
+     <button class="btn small ghost" onclick="xrechnungLaden(${r.id})" title="Vor dem Versand mit dem KoSIT-Validator prüfen">XRechnung (ungeprüft)</button></td></tr>`
   ).join('') : '<tr><td class="hint">Noch keine Rechnungen</td></tr>';
 }
 
@@ -665,8 +948,54 @@ async function zeigeRechnung(id){
   $('r-detail').textContent =
     `RECHNUNG ${r.nummer} — ${r.datum}\n` +
     `Stundensatz: ${r.stundensatz.toFixed(2).replace('.',',')} €\n\n${pos}\n\n` +
-    `Summe: ${(r.summe_min/60).toFixed(2).replace('.',',')} h = ${r.betrag.toFixed(2).replace('.',',')} €\n\n` +
-    `(Vorlage, keine Steuerrechnung – RVG/Steuer prüfen)`;
+    `Netto: ${(r.summe_min/60).toFixed(2).replace('.',',')} h = ${r.betrag.toFixed(2).replace('.',',')} €\n` +
+    (r.daten ? `USt.: ${r.daten.ust.toFixed(2).replace('.',',')} €\nRechnungsbetrag: ${r.daten.brutto.toFixed(2).replace('.',',')} €\nFällig: ${datumDe(r.daten.faellig)}`
+      : '(Alte Rechnung ohne Pflichtangaben)');
+}
+
+// [Feld, Beschriftung, Typ]
+const KANZLEI_FELDER = [['name','Kanzleiname'],['strasse','Straße und Nr.'],['plz','PLZ'],['ort','Ort'],
+  ['ansprechpartner','Ansprechpartner'],['telefon','Telefon'],['email','E-Mail','email'],['iban','IBAN'],
+  ['steuernummer','Steuernummer'],['ust_id','USt-IdNr.'],['zahlungsziel','Zahlungsziel (Tage)','number']];
+const EMPF_FELDER = [['name','Rechnungsempfänger'],['strasse','Straße und Nr.'],['plz','PLZ'],['ort','Ort'],
+  ['email','E-Mail','email'],['referenz','Referenz / Leitweg-ID']];
+const feld = id => document.getElementById(id);
+function felderBauen(ziel, pre, felder){
+  $(ziel).innerHTML = felder.map(([f,t,typ]) =>
+    `<label class="hint">${t}<input id="${pre}${f}" type="${typ||'text'}"></label>`).join('');
+}
+const felderLesen = (pre, felder) => Object.fromEntries(felder.map(([f])=>[f, feld(pre+f).value]));
+const felderSetzen = (pre, felder, d) => felder.forEach(([f])=>{ feld(pre+f).value = d[f] ?? ''; });
+
+async function loadKanzlei(){
+  const k = await api('/api/kanzlei');
+  felderSetzen('kz-', KANZLEI_FELDER, k); $('kz-steuer').value = k.steuer;
+}
+async function kanzleiSpeichern(){
+  const k = {...felderLesen('kz-', KANZLEI_FELDER), steuer:$('kz-steuer').value};
+  k.zahlungsziel = k.zahlungsziel === '' ? 14 : Number(k.zahlungsziel);
+  const r = await jsonPost('/api/kanzlei', k, 'PUT');
+  toast(r.ok ? 'Kanzleidaten gespeichert' : r.detail, !r.ok);
+}
+async function loadEmpfaenger(){
+  const s = $('a-mandate').value; if(!s || ME.role !== 'admin') return;
+  felderSetzen('em-', EMPF_FELDER, await api(`/api/mandates/${s}/empfaenger`));
+}
+async function empfaengerSpeichern(){
+  const s = $('a-mandate').value; if(!s) return;
+  const r = await jsonPost(`/api/mandates/${s}/empfaenger`, felderLesen('em-', EMPF_FELDER), 'PUT');
+  toast(r.ok ? `Rechnungsempfänger für "${s}" gespeichert` : r.detail, !r.ok);
+}
+
+async function xrechnungLaden(id){
+  if(!confirm('Diese XRechnung wurde noch nicht mit dem offiziellen KoSIT-Validator geprüft. '
+    + 'Erst nach erfolgreicher Prüfung versenden. Herunterladen?')) return;
+  const r = await fetch(`/api/mandates/${$('a-mandate').value}/rechnungen/${id}/xrechnung`);
+  if(!r.ok){ toast((await r.json()).detail || 'Fehler', true); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = (r.headers.get('content-disposition')||'').split('"')[1] || 'xrechnung.xml';
+  a.click();
 }
 
 async function setZahlung(id, status){
@@ -714,6 +1043,7 @@ async function addZeit(){
 }
 
 async function delZeit(id){
+  if(!confirm('Zeiteintrag löschen?')) return;
   const s = $('a-mandate').value;
   await api(`/api/mandates/${s}/zeiten/${id}`, {method:'DELETE'});
   loadZeiten();
@@ -729,12 +1059,39 @@ async function abrechnen(){
 async function loadFristen(){
   const s = $('a-mandate').value; if(!s) return;
   const fs = await api(`/api/mandates/${s}/fristen`);
-  const offen = fs.filter(f=>!f.erledigt);
-  $('f-list').innerHTML = offen.length ? offen.map(f =>
-    `<tr class="${f.ueberfaellig?'frist':''}"><td>${f.datum}</td>
-     <td>${f.ueberfaellig?'⚠️ ':''}${esc(f.text)}</td>
-     <td style="flex:0"><button class="btn small ghost" onclick="fristOk(${f.id})">✓</button></td></tr>`
+  FRISTEN = fs;
+  const zeigen = fs.filter(f=>!f.erledigt || $('f-alle').checked);
+  $('f-list').innerHTML = zeigen.length ? zeigen.map(f =>
+    `<tr class="${f.ueberfaellig&&!f.erledigt?'frist':''}">
+     <td style="white-space:nowrap">${datumDe(f.datum)}<br><span class="hint">${f.erledigt?'erledigt':rest(f.datum)}</span></td>
+     <td>${f.ueberfaellig&&!f.erledigt?'⚠️ ':''}${esc(f.text)}</td>
+     <td style="white-space:nowrap">${f.erledigt
+       ? `<button class="btn small ghost" onclick="fristOeffnen(${f.id})">Wieder öffnen</button>`
+       : `<button class="btn small ghost" onclick="fristBearbeiten(${f.id})">Bearbeiten</button>
+          <button class="btn small ghost" onclick="fristOk(${f.id})">Erledigt</button>`}</td></tr>`
   ).join('') : '<tr><td class="hint">Keine offenen Fristen</td></tr>';
+}
+
+let FRISTEN = [], FRIST_ZIEL = null;
+function fristBearbeiten(id){
+  const f = FRISTEN.find(x=>x.id===id); if(!f) return;
+  FRIST_ZIEL = {id, slug:f.mandate};
+  $('fd-datum').value = f.datum; $('fd-text').value = f.text;
+  $('frist-dialog').showModal();
+}
+
+async function fristSpeichern(){
+  const r = await jsonPost(`/api/mandates/${FRIST_ZIEL.slug}/fristen/${FRIST_ZIEL.id}`,
+    {datum:$('fd-datum').value, text:$('fd-text').value}, 'PUT');
+  if(!r.ok){ toast(r.detail||'Fehler', true); return; }
+  $('frist-dialog').close(); toast('Frist gespeichert');
+  loadFristen(); loadTodo();
+}
+
+async function fristOeffnen(id){
+  const r = await api(`/api/mandates/${$('a-mandate').value}/fristen/${id}/oeffnen`, {method:'POST'});
+  toast(r.ok ? 'Frist wieder geöffnet' : r.detail, !r.ok);
+  loadFristen(); loadTodo();
 }
 
 async function addFrist(){
@@ -745,20 +1102,22 @@ async function addFrist(){
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify({datum:d, text:t, vorfrist_tage:vor})});
   if(r.detail){ alert(r.detail); return; }
-  $('f-text').value = ''; loadFristen(); loadWiedervorlage();
+  $('f-text').value = ''; toast('Frist eingetragen'); loadFristen(); loadWiedervorlage(); loadTodo();
 }
 
 async function fristOk(id){
-  const s = $('a-mandate').value;
-  await api(`/api/mandates/${s}/fristen/${id}/erledigt`, {method:'POST'});
-  loadFristen(); loadWiedervorlage();
+  const s = $('a-mandate').value, f = FRISTEN.find(x=>x.id===id);
+  if(!f || !confirm(`Frist ${datumDe(f.datum)} wirklich erledigt?\n\n${f.text}`)) return;
+  const r = await api(`/api/mandates/${s}/fristen/${id}/erledigt`, {method:'POST'});
+  toast(r.ok ? 'Frist erledigt' : r.detail, !r.ok);
+  loadFristen(); loadWiedervorlage(); loadTodo();
 }
 
 async function loadWiedervorlage(){
   const fs = await api('/api/fristen');
   const offen = fs.filter(f=>!f.erledigt);
   $('w-list').innerHTML = offen.length ? offen.map(f =>
-    `<tr class="${f.ueberfaellig?'frist':''}"><td>${f.datum}</td><td>${f.mandate}</td>
+    `<tr class="${f.ueberfaellig?'frist':''}"><td>${datumDe(f.datum)} <span class="hint">${rest(f.datum)}</span></td><td>${esc(f.mandate)}</td>
      <td>${f.ueberfaellig?'⚠️ ':''}${esc(f.text)}</td>
      <td style="flex:0"><button class="btn small ghost" onclick="openArbeit('${f.mandate}')">Öffnen</button></td></tr>`
   ).join('') : '<tr><td class="hint">Keine offenen Fristen</td></tr>';
@@ -788,6 +1147,7 @@ async function addKontakt(){
 }
 
 async function delKontakt(id){
+  if(!confirm('Kontakt löschen? Er fehlt dann auch in der Kollisionsprüfung.')) return;
   const s = $('a-mandate').value;
   await api(`/api/mandates/${s}/kontakte/${id}`, {method:'DELETE'});
   loadKontakte();
@@ -798,9 +1158,17 @@ async function uploadDoc(){
   const f = $('a-file').files[0]; if(!f) return;
   $('a-docinfo').textContent = 'Verarbeite (OCR/Extraktion) …';
   const fd = new FormData(); fd.append('file', f);
-  const r = await fetch(`/api/mandates/${s}/documents`, {method:'POST', body:fd});
-  if(r.status===401){ $('overlay').classList.remove('hidden'); return; }
-  const j = await r.json();
+  let j;
+  try { j = await api(`/api/mandates/${s}/documents`, {method:'POST', body:fd}); }
+  catch(e){ j = {fehler: e.message}; }
+  if(s !== $('a-mandate').value){
+    const probleme = (j.anhaenge_fehler||[]).length;
+    toast(`"${f.name}" in "${s}": ` + (!j.ok ? (j.fehler||j.detail) : probleme
+      ? `${probleme} Anhang/Anhänge nicht lesbar – bitte selbst prüfen!` : 'verarbeitet'), !j.ok || probleme);
+    loadTodo(); return;
+  }
+  $('a-file').value = '';  // dieselbe Datei kann erneut gewählt werden
+  loadDokumente();
   $('a-docinfo').innerHTML = j.ok
     ? `<span class="ok">✓ ${esc(j.methode)}</span> — Original: eingang/, Volltext: ${esc(j.volltext_datei)}`
       + (j.anhaenge && j.anhaenge.length
@@ -840,29 +1208,46 @@ function loadNotes(){
 }
 
 async function delNote(id){
+  if(!confirm('Notiz endgültig löschen?')) return;
   const s = $('a-mandate').value;
   await api(`/api/mandates/${s}/notes/${id}`, {method:'DELETE'});
   loadNotes();
 }
 
+let LAEUFT = false;
 async function runWorkflow(){
-  const s = $('a-mandate').value, q = $('a-question').value;
+  const s = $('a-mandate').value, q = $('a-question').value.trim();
   if(!s || !q) return;
+  if(LAEUFT){ toast('Es läuft schon eine Analyse. Bitte warten.', true); return; }
+  LAEUFT = true; $('a-start').disabled = true;
+  const start = Date.now();
+  let uhr;
+  try {
+  const extern = await pruefeCloud();
+  if(s !== $('a-mandate').value) return;
+  if(extern && !confirm(`Mandatsinhalte aus "${s}" an das eingestellte Cloud-Modell übertragen?\n\n`
+    + 'Nur fortfahren, wenn Verschwiegenheitspflicht und Datenschutz geklärt sind.')) return;
   logge(s, `<div class="msg user">${esc(q)}</div>`);
   $('a-question').value = '';
-  $('a-status').textContent = 'Workflow läuft: Analyse → Planung → Recherche → Prüfung → Darstellung …';
+  const stand = () => { $('a-status').textContent =
+    `Analyse für "${s}" läuft seit ${Math.round((Date.now()-start)/1000)} s (5 Schritte, kann einige Minuten dauern) …`; };
+  stand(); uhr = setInterval(stand, 1000);
   let j;
   try {
     j = await api(`/api/mandates/${s}/chat`, {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({mandate:s, question:q})});
+      body: JSON.stringify({mandate:s, question:q, extern_ok:extern})});
   } catch(e){ j = {fehler: e.message}; }
   let html = (j.phases||[]).map(p=>
     `<div class="phase"><b>Subagent ${esc(p.name)}</b> fertig</div>`).join('');
   html += j.final ? `<div class="msg agent">${esc(j.final)}</div>`
     : `<div class="err">✗ ${esc(j.fehler||j.detail||'Unbekannter Fehler')}</div>`;
   logge(s, html);
-  $('a-status').textContent = '';
+  if(s !== $('a-mandate').value) toast(`Analyse für "${s}" ist fertig`);
+  } finally {
+    clearInterval(uhr);
+    LAEUFT = false; $('a-start').disabled = false; $('a-status').textContent = '';
+  }
 }
 
 function openArbeit(slug){ return showTab('arbeit', slug); }
@@ -943,12 +1328,11 @@ async function saveSettings(){
 
 async function loadTermine(){
   try {
-    const heute = new Date().toISOString().slice(0,10);
     const ts = await api('/api/termine?bis=2100-12-31');
-    const kommend = ts.filter(t=>t.datum>=heute).slice(0,10);
+    const kommend = ts.filter(t=>t.datum>=heute()).slice(0,10);
     $('termin-list').innerHTML = kommend.length ? kommend.map(t=>
-      `<div class="todo" onclick="${t.mandate?`openArbeit('${t.mandate}')`:''}">
-         <div class="d">${t.datum} ${t.uhrzeit||''} ${t.mandate?'· '+esc(t.mandate):''}</div>
+      `<div class="todo" ${t.mandate?'role="button" tabindex="0"':''} onclick="${t.mandate?`openArbeit('${t.mandate}')`:''}">
+         <div class="d">${datumDe(t.datum)} ${esc(t.uhrzeit||'')} ${t.mandate?'· '+esc(t.mandate):''}</div>
          ${esc(t.titel)}
          <button class="btn small ghost" onclick="event.stopPropagation();delTermin(${t.id})">×</button></div>`
     ).join('') : '<div class="hint">Keine Termine</div>';
@@ -956,18 +1340,19 @@ async function loadTermine(){
 }
 
 async function addTermin(){
-  const v = $('t-neu').value.trim(); if(!v) return;
-  const m = v.match(/^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?\s+(.+)$/);
-  if(!m){ alert('Format: JJJJ-MM-TT HH:MM Titel'); return; }
-  const s = $('a-mandate').value || '';
+  const titel = $('t-neu').value.trim(), datum = $('t-datum').value;
+  if(!titel || !datum){ toast('Bitte Datum und Titel eingeben', true); return; }
+  // Nur dem Mandat zuordnen, das gerade sichtbar geöffnet ist
+  const s = $('tab-arbeit').classList.contains('hidden') ? '' : $('a-mandate').value;
   const r = await api('/api/termine', {method:'POST',
     headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({mandate:s, datum:m[1], uhrzeit:m[2]||'', titel:m[3]})});
+    body: JSON.stringify({mandate:s, datum, uhrzeit:$('t-zeit').value, titel})});
   if(r.detail){ alert(r.detail); return; }
-  $('t-neu').value=''; loadTermine(); loadTodo();
+  $('t-neu').value=''; toast(s ? `Termin für "${s}" eingetragen` : 'Termin ohne Mandat eingetragen'); loadTermine();
 }
 
 async function delTermin(id){
+  if(!confirm('Termin löschen?')) return;
   await api('/api/termine/'+id, {method:'DELETE'});
   loadTermine();
 }
@@ -977,16 +1362,34 @@ async function loadTodo(){
     const fs = await api('/api/fristen');
     const offen = fs.filter(f=>!f.erledigt).slice(0,15);
     $('todo-list').innerHTML = offen.length ? offen.map(f=>
-      `<div class="todo ${f.ueberfaellig?'ueber':''}" onclick="openArbeit('${f.mandate}')">
-         <div class="d">${f.datum} · ${f.mandate}</div>
+      `<div class="todo ${f.ueberfaellig?'ueber':''}" role="button" tabindex="0" onclick="openArbeit('${f.mandate}')">
+         <div class="d">${datumDe(f.datum)} (${rest(f.datum)}) · ${esc(f.mandate)}</div>
          ${f.ueberfaellig?'⚠️ ':''}${esc(f.text)}</div>`).join('')
       : '<div class="hint">Keine offenen Fristen 🎉</div>';
   } catch(e){ /* nicht eingeloggt */ }
 }
 
+// Bedienung per Tastatur und Screenreader
+document.addEventListener('keydown', e=>{
+  if((e.key==='Enter' || e.key===' ') && e.target.getAttribute('role')==='button'){
+    e.preventDefault(); e.target.click();
+  }
+});
+document.querySelectorAll('input[placeholder]:not([aria-label]),textarea[placeholder]')
+  .forEach(el=>el.setAttribute('aria-label', el.placeholder));
+document.querySelectorAll('#tab-arbeit .panel').forEach((p,i)=>{
+  const h = p.querySelector('h2'); if(!h) return;
+  p.id = 'bereich-'+i;
+  const a = document.createElement('a');
+  a.href = '#'+p.id; a.textContent = h.textContent;
+  $('sprung').appendChild(a);
+});
+
+felderBauen('kanzlei-felder', 'kz-', KANZLEI_FELDER);
+felderBauen('empfaenger-felder', 'em-', EMPF_FELDER);
+
 (async () => {
-  loadTodo(); loadTermine();
-  setInterval(()=>{loadTodo();loadTermine();}, 30000);
+  setInterval(()=>{ if(ME.user){ loadTodo(); loadTermine(); } }, 30000);
   const r = await fetch('/api/me');
   if (r.ok) initUser(await r.json());
   else document.getElementById('overlay').classList.remove('hidden');

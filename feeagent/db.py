@@ -10,8 +10,10 @@ PDFs/Scans gehören nicht in die DB.
 """
 import json
 import os
+import re
 import sqlite3
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get(
@@ -61,6 +63,8 @@ def init() -> None:
             mandate TEXT NOT NULL, nummer TEXT NOT NULL,
             datum TEXT NOT NULL, stundensatz REAL NOT NULL,
             summe_min INTEGER NOT NULL, betrag REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS empfaenger(
+            mandate TEXT PRIMARY KEY, daten TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS vorlagen(
             name TEXT PRIMARY KEY, text TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS portal(
@@ -90,6 +94,14 @@ def init() -> None:
         cols = [r[1] for r in c.execute("PRAGMA table_info(zeiten)")]
         if 'rechnung_id' not in cols:
             c.execute("ALTER TABLE zeiten ADD COLUMN rechnung_id INTEGER")
+    # bis=0: Portal-Links von vor der Befristung sind abgelaufen
+    # auto_key: Ursprung geprüfter Auto-Fristen (sonst kämen sie beim Scan wieder)
+    with conn() as c:
+        for tab, col, ddl in (("portal", "bis", "REAL DEFAULT 0"),
+                              ("fristen", "auto_key", "TEXT"),
+                              ("rechnungen", "daten", "TEXT")):
+            if col not in [r[1] for r in c.execute(f"PRAGMA table_info({tab})")]:
+                c.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {ddl}")
     # Einmalige Migration alter JSON-Dateien (werden zu .bak)
     _import_json_file(DB_PATH.parent / "config.json", "settings", ("key", "value"))
     _import_json_file(DB_PATH.parent / "users.json", "users", ("name", "role"))
@@ -203,8 +215,9 @@ def add_frist(mandate: str, datum: str, text: str) -> dict:
     with conn() as c:
         # Duplikatschutz: gleiche Frist (mandate+datum+textanfang) nicht doppelt
         alt = c.execute("SELECT id,datum,text,erledigt FROM fristen "
-                        "WHERE mandate=? AND datum=? AND substr(text,1,60)=substr(?,1,60)",
-                        (mandate, datum, text)).fetchone()
+                        "WHERE mandate=? AND ((datum=? AND substr(text,1,60)=substr(?,1,60))"
+                        " OR auto_key=?)",
+                        (mandate, datum, text, f"{datum}|{text[:60]}")).fetchone()
         if alt:
             return {"id": alt[0], "mandate": mandate, "datum": alt[1],
                     "text": alt[2], "erledigt": alt[3], "duplikat": True}
@@ -224,10 +237,37 @@ def fristen(mandate: str) -> list:
              "erledigt": r[3], "ueberfaellig": r[1] < heute} for r in rows]
 
 
-def frist_erledigt(fid: int, mandate: str) -> bool:
+def frist_erledigt(fid: int, mandate: str, erledigt: bool = True) -> bool:
     with conn() as c:
-        return c.execute("UPDATE fristen SET erledigt=1 WHERE id=? AND mandate=?",
-                         (fid, mandate)).rowcount > 0
+        return c.execute("UPDATE fristen SET erledigt=? WHERE id=? AND mandate=?",
+                         (int(erledigt), fid, mandate)).rowcount > 0
+
+
+def _vorfrist(datum: str, text: str, tage: int) -> tuple:
+    return ((date.fromisoformat(datum) - timedelta(days=tage)).isoformat(),
+            f"⏰ Vorfrist ({tage} T. vor): {text}")
+
+
+def frist_aendern(fid: int, mandate: str, datum: str, text: str) -> dict | None:
+    """Frist samt zugehöriger Vorfrist ändern. Rückgabe: alter Stand."""
+    init()
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        alt = c.execute("SELECT datum, text FROM fristen WHERE id=? AND mandate=?",
+                        (fid, mandate)).fetchone()
+        if not alt:
+            return None
+        key = f"{alt[0]}|{alt[1][:60]}" if alt[1].startswith("auto:") else None
+        c.execute("UPDATE fristen SET datum=?, text=?, auto_key=COALESCE(auto_key, ?) "
+                  "WHERE id=?", (datum, text, key, fid))
+        for vid, vdatum, vtext in c.execute(
+                "SELECT id, datum, text FROM fristen WHERE mandate=? AND text LIKE ?",
+                (mandate, "⏰ Vorfrist (%")).fetchall():
+            m = re.match(r"⏰ Vorfrist \((\d+) T\. vor\): ", vtext)
+            if m and (vdatum, vtext) == _vorfrist(*alt, int(m[1])):
+                c.execute("UPDATE fristen SET datum=?, text=? WHERE id=?",
+                          (*_vorfrist(datum, text, int(m[1])), vid))
+    return {"datum": alt[0], "text": alt[1]}
 
 
 def kontakte(mandate: str) -> list:
@@ -311,13 +351,39 @@ def zeiten_abrechnen(mandate: str) -> int:
 
 # ------------------------------------------------------------------ Rechnungen
 
-def rechnung_erstellen(mandate: str, stundensatz: float) -> dict | None:
-    """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten."""
+def kanzlei() -> dict:
+    return json.loads(get_settings({}).get("kanzlei", "{}"))
+
+
+def kanzlei_set(daten: dict) -> None:
+    set_settings({"kanzlei": json.dumps(daten, ensure_ascii=False)})
+
+
+def empfaenger(mandate: str) -> dict:
+    init()
+    with conn() as c:
+        row = c.execute("SELECT daten FROM empfaenger WHERE mandate=?", (mandate,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def empfaenger_set(mandate: str, daten: dict) -> None:
+    init()
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO empfaenger VALUES(?,?)",
+                  (mandate, json.dumps(daten, ensure_ascii=False)))
+
+
+def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict,
+                       empfaenger: dict) -> dict | None:
+    """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten. Alle Angaben
+    werden mitgespeichert: spätere Stammdaten ändern alte Rechnungen nicht."""
+    from . import xrechnung
     init()
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")  # keine Doppelabrechnung bei Parallelaufruf
-        rows = c.execute("SELECT id, minuten, text FROM zeiten "
-                         "WHERE mandate=? AND abgerechnet=1 AND rechnung_id IS NULL",
+        rows = c.execute("SELECT id, minuten, text, datum FROM zeiten "
+                         "WHERE mandate=? AND abgerechnet=1 AND rechnung_id IS NULL "
+                         "ORDER BY datum, id",
                          (mandate,)).fetchall()
         if not rows:
             return None
@@ -327,18 +393,20 @@ def rechnung_erstellen(mandate: str, stundensatz: float) -> dict | None:
                 nummer := f"R{time.strftime('%Y%m%d')}-{n}",)).fetchone():
             n += 1
         summe_min = sum(r[1] for r in rows)
-        betrag = round(summe_min / 60 * stundensatz, 2)
+        daten = xrechnung.berechnen(
+            kanzlei, empfaenger,
+            [{"datum": r[3], "minuten": r[1], "text": r[2]} for r in rows],
+            stundensatz, date.today())
+        betrag = daten["netto"]
         cur = c.execute("INSERT INTO rechnungen(mandate,nummer,datum,stundensatz,"
-                        "summe_min,betrag) VALUES(?,?,?,?,?,?)",
+                        "summe_min,betrag,daten) VALUES(?,?,?,?,?,?,?)",
                         (mandate, nummer, time.strftime("%Y-%m-%d"),
-                         stundensatz, summe_min, betrag))
+                         stundensatz, summe_min, betrag,
+                         json.dumps(daten, ensure_ascii=False)))
         rid = cur.lastrowid
         c.executemany("UPDATE zeiten SET rechnung_id=? WHERE id=?",
                       [(rid, r[0]) for r in rows])
-    return {"id": rid, "mandate": mandate, "nummer": nummer,
-            "datum": time.strftime("%Y-%m-%d"), "stundensatz": stundensatz,
-            "summe_min": summe_min, "betrag": betrag,
-            "positionen": [{"text": r[2], "minuten": r[1]} for r in rows]}
+    return rechnung(rid, mandate)
 
 
 def rechnungen(mandate: str) -> list:
@@ -355,7 +423,7 @@ def rechnung(rid: int, mandate: str) -> dict | None:
     """Rechnung mit Positionen (die zugehörigen Zeiten)."""
     init()
     with conn() as c:
-        row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am "
+        row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,daten "
                         "FROM rechnungen WHERE id=? AND mandate=?",
                         (rid, mandate)).fetchone()
         if not row:
@@ -365,6 +433,7 @@ def rechnung(rid: int, mandate: str) -> dict | None:
     return {"id": row[0], "mandate": row[1], "nummer": row[2], "datum": row[3],
             "stundensatz": row[4], "summe_min": row[5], "betrag": row[6],
             "zahlstatus": row[7] or "offen", "gezahlt_am": row[8] or "",
+            "daten": json.loads(row[9]) if row[9] else None,
             "positionen": [{"datum": p[0], "minuten": p[1], "text": p[2]} for p in pos]}
 
 
@@ -393,18 +462,22 @@ def vorlage_weg(name: str) -> None:
 
 # ------------------------------------------------------------------ Portal
 
-def portal_token(mandate: str) -> str:
-    """Portal-Token für ein Mandat holen (oder erzeugen)."""
+PORTAL_TAGE = 30
+
+
+def portal_token(mandate: str) -> tuple:
+    """Gültigen Portal-Token holen oder neu erzeugen: (token, gültig bis)."""
     init()
     import secrets
     with conn() as c:
-        row = c.execute("SELECT token FROM portal WHERE mandate=?",
-                        (mandate,)).fetchone()
+        row = c.execute("SELECT token, bis FROM portal WHERE mandate=? AND bis>?",
+                        (mandate, time.time())).fetchone()
         if row:
-            return row[0]
-        token = secrets.token_urlsafe(24)
-        c.execute("INSERT INTO portal(mandate,token) VALUES(?,?)", (mandate, token))
-    return token
+            return row
+        neu = (secrets.token_urlsafe(24), time.time() + PORTAL_TAGE * 86400)
+        c.execute("INSERT OR REPLACE INTO portal(mandate,token,bis) VALUES(?,?,?)",
+                  (mandate, *neu))
+    return neu
 
 
 def portal_widerrufen(mandate: str) -> None:
@@ -416,8 +489,8 @@ def portal_mandat(token: str) -> str | None:
     """Mandat zu einem Portal-Token (oder None)."""
     init()
     with conn() as c:
-        row = c.execute("SELECT mandate FROM portal WHERE token=?",
-                        (token,)).fetchone()
+        row = c.execute("SELECT mandate FROM portal WHERE token=? AND bis>?",
+                        (token, time.time())).fetchone()
     return row[0] if row else None
 
 
@@ -521,9 +594,7 @@ def add_frist_mit_vorfrist(mandate: str, datum: str, text: str,
     """Frist anlegen + optional Vorfrist (datum - vorfrist_tage) als Erinnerung."""
     r = add_frist(mandate, datum, text)
     if vorfrist_tage > 0 and not r.get("duplikat"):
-        from datetime import date, timedelta
-        d = date.fromisoformat(datum) - timedelta(days=vorfrist_tage)
-        add_frist(mandate, d.isoformat(), f"⏰ Vorfrist ({vorfrist_tage} T. vor): " + text)
+        add_frist(mandate, *_vorfrist(datum, text, vorfrist_tage))
     return r
 
 
@@ -550,3 +621,20 @@ def audit_liste(mandate: str = "", limit: int = 100) -> list:
     keys = ("zeit", "user", "mandate", "aktion", "detail") if not mandate else \
            ("zeit", "user", "aktion", "detail")
     return [dict(zip(keys, r)) for r in rows]
+
+
+# ------------------------------------------------------------------ Suche
+
+def suche(begriff: str) -> list:
+    """Notizen, Fristen, Kontakte, Termine, Aktenzeichen: (mandat, art, text)."""
+    init()
+    gesucht = begriff.casefold()
+    with conn() as c:  # in Python vergleichen: SQLite kennt bei Umlauten kein groß/klein
+        return [r for r in c.execute("""
+            SELECT mandate, 'Frist', datum || ' ' || text FROM fristen
+            UNION ALL SELECT mandate, 'Notiz', inhalt FROM memory
+            UNION ALL SELECT mandate, 'Kontakt', name || ' ' || kontakt FROM kontakte
+            UNION ALL SELECT mandate, 'Termin', datum || ' ' || titel FROM termine
+                WHERE mandate IS NOT NULL
+            UNION ALL SELECT mandate, 'Aktenzeichen', aktenzeichen || ' ' || bemerkung
+                FROM mandate_meta""") if gesucht in (r[2] or "").casefold()]

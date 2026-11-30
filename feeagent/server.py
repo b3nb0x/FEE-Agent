@@ -3,19 +3,24 @@
 Start:  python -m feeagent.server   (oder ./run.sh)
 GUI:    http://localhost:8765
 """
+import hashlib
 import json
 import os
+import re
 import secrets
 import tempfile
+import threading
 import time
 import urllib.request
 from datetime import date
 from html import escape
 from pathlib import Path
+from typing import Literal
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Request, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, Field
 
 from . import agent
 from . import auth
@@ -39,11 +44,46 @@ DEFAULT_CONFIG = {
     "api_key": "",
 }
 
-app = FastAPI(title="F.E.E. Agent", version="0.3.0")
+MAX_UPLOAD = int(os.environ.get("FEE_MAX_UPLOAD_MB", "50")) * 1024 * 1024
+UPLOAD_RAHMEN = 1024 * 1024  # Formular-Overhead zusätzlich zur Datei
+
+HEADER = {
+    # Die GUI nutzt Inline-Skripte, daher 'unsafe-inline'; fremde Quellen,
+    # Einbettung in fremde Seiten und Datenabfluss bleiben gesperrt.
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                               "object-src 'none'; base-uri 'none'; form-action 'self'; "
+                               "frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",  # Portal-Token steht in der URL
+    "Cache-Control": "no-store",
+}
+
+# Swagger-Oberfläche lädt Skripte aus dem Internet – nicht in einer Kanzlei
+app = FastAPI(title="F.E.E. Agent", version="0.4.0", docs_url=None, redoc_url=None)
 LAN = netconfig.lan_info()
 
 # Kein Login nötig: GUI (zeigt selbst das Login-Overlay) und Login-Endpunkt
 OFFEN = ("/", "/api/login", "/api/anfrage")
+
+
+def _anfrage_fehler(request):
+    """Fremde Webseiten und übergroße Anfragen früh abweisen."""
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and \
+            urlsplit(origin).netloc != request.headers.get("host"):
+        return JSONResponse(status_code=403, content={"detail": "Fremde Herkunft abgelehnt"})
+    laenge = request.headers.get("content-length", "0")
+    if not laenge.isdigit() or int(laenge) > MAX_UPLOAD + UPLOAD_RAHMEN:
+        return JSONResponse(status_code=413, content={"detail": "Anfrage ist zu groß"})
+    return None
+
+
+def _upload_lesen(file: UploadFile) -> bytes:
+    daten = file.file.read(MAX_UPLOAD + 1)
+    if len(daten) > MAX_UPLOAD:
+        raise HTTPException(413, f"Datei ist zu groß (max. {MAX_UPLOAD // 1024 ** 2} MB)")
+    return daten
 
 
 @app.middleware("http")
@@ -52,6 +92,8 @@ async def guard(request, call_next):
     if not netconfig.client_allowed(client, LAN["ip"]):
         return JSONResponse(status_code=403,
                             content={"detail": "Netzwerk nicht erlaubt"})
+    if fehler := _anfrage_fehler(request):
+        return fehler
     if request.url.path not in OFFEN and not request.url.path.startswith("/portal/"):
         sess = auth.session(request.cookies.get("fee_session", ""))
         if not sess:
@@ -59,6 +101,15 @@ async def guard(request, call_next):
                                 content={"detail": "Nicht angemeldet"})
         request.state.user = sess
     return await call_next(request)
+
+
+# Nach guard registriert = weiter außen: Header gelten auch für Fehlerantworten
+@app.middleware("http")
+async def sicherheits_header(request, call_next):
+    resp = await call_next(request)
+    for name, wert in HEADER.items():
+        resp.headers[name] = wert
+    return resp
 
 
 def require_admin(request) -> dict:
@@ -74,6 +125,11 @@ def _datum_ok(s: str) -> bool:
         return date.fromisoformat(s).isoformat() == s
     except ValueError:
         return False
+
+
+def _endpoint_pruefen(url: str) -> None:
+    if not netconfig.endpoint_gueltig(url):
+        raise HTTPException(400, "Endpoint muss mit http:// oder https:// beginnen")
 
 
 def _stundensatz(wert) -> float:
@@ -107,6 +163,7 @@ class Settings(BaseModel):
 class ChatRequest(BaseModel):
     mandate: str
     question: str
+    extern_ok: bool = False  # Nutzer hat Übertragung an Cloud-Modell bestätigt
 
 
 class MandateCreate(BaseModel):
@@ -130,11 +187,17 @@ class UserRole(BaseModel):
 def do_login(l: LoginRequest, request: Request):
     sess = auth.login(l.username, l.password,
                       request.client.host if request.client else "?")
+    ip = request.client.host if request.client else "?"
     if not sess:
-        raise HTTPException(401, "Anmeldung fehlgeschlagen (PC-Konto prüfen)")
+        # Ohne Benutzername: dort landet versehentlich oft das Passwort
+        db.audit("?", "login-fehlgeschlagen", "", ip)
+        raise HTTPException(401, "Anmeldung fehlgeschlagen. PC-Konto prüfen, ggf. muss "
+                                 "ein Admin es freigeben. Nach 5 Versuchen 5 Minuten Pause.")
+    db.audit(sess["user"], "login", "", ip)
     resp = JSONResponse(content={"user": sess["user"], "role": sess["role"]})
     resp.set_cookie("fee_session", sess["token"], httponly=True,
-                    samesite="strict")
+                    samesite="strict", max_age=auth.SITZUNG_S,
+                    secure=request.url.scheme == "https")
     return resp
 
 
@@ -163,6 +226,7 @@ def users_register(request: Request, u: UserRole):
     require_admin(request)
     if not auth.register(u.username, u.role):
         raise HTTPException(400, "Nutzer/Rolle ungültig")
+    db.audit(_user(request), "nutzer-registrieren", "", f"{u.username}: {u.role}")
     return {"ok": True}
 
 
@@ -173,6 +237,7 @@ def users_role(request: Request, u: UserRole):
         raise HTTPException(400, "Der letzte Admin kann nicht herabgestuft werden")
     if not auth.set_role(u.username, u.role):
         raise HTTPException(404, "Nutzer nicht gefunden")
+    db.audit(_user(request), "nutzer-rolle", "", f"{u.username}: {u.role}")
     return {"ok": True}
 
 
@@ -183,12 +248,15 @@ def users_remove(request: Request, u: UserRole):
         raise HTTPException(400, "Der letzte Admin kann nicht entfernt werden")
     if not auth.remove(u.username):
         raise HTTPException(404, "Nutzer nicht gefunden")
+    db.audit(_user(request), "nutzer-entfernen", "", u.username)
     return {"ok": True}
 
 
 @app.get("/api/settings")
 def get_settings(request: Request):
     cfg = load_config()
+    cfg.pop("kanzlei", None)  # eigener Endpunkt, nur Admins
+    cfg["extern"] = netconfig.endpoint_extern(cfg["endpoint"])
     if request.state.user["role"] != "admin":
         cfg["api_key"] = ""
     return cfg
@@ -198,6 +266,7 @@ def get_settings(request: Request):
 def test_verbindung(request: Request, s: Settings):
     """Mini-Chat an den Endpoint – zeigt sofort, ob Token/Modell stimmen."""
     require_admin(request)
+    _endpoint_pruefen(s.endpoint)
     try:
         antwort = agent.llm_chat(s.endpoint, s.model or "test",
                                  "Du bist ein Verbindungstest.",
@@ -211,6 +280,7 @@ def test_verbindung(request: Request, s: Settings):
 def list_models(request: Request, s: Settings):
     """Modelle eines OpenAI-kompatiblen Endpoints für die Dropdown-Auswahl."""
     require_admin(request)
+    _endpoint_pruefen(s.endpoint)
     url = s.endpoint.rstrip("/") + "/models"
     headers = {}
     if s.api_key:
@@ -230,8 +300,10 @@ def list_models(request: Request, s: Settings):
 @app.post("/api/settings")
 def set_settings(s: Settings, request: Request):
     require_admin(request)
+    _endpoint_pruefen(s.endpoint)
     _stundensatz(s.stundensatz)
     save_config(s.model_dump())
+    db.audit(_user(request), "einstellungen", "", urlsplit(s.endpoint).hostname)
     return {"ok": True}
 
 
@@ -285,16 +357,32 @@ class Anfrage(BaseModel):
     anliegen: str
 
 
+_anfragen: dict = {}  # ip -> Zeitpunkte der letzten Stunde
+_anfragen_lock = threading.Lock()
+
+
+def _anfrage_erlaubt(ip: str) -> bool:
+    """Öffentliches Formular: höchstens 5 Anfragen pro Stunde und Gerät."""
+    with _anfragen_lock:
+        jetzt = time.time()
+        zeiten = [t for t in _anfragen.get(ip, []) if t > jetzt - 3600]
+        erlaubt = len(zeiten) < 5
+        _anfragen[ip] = zeiten + [jetzt] if erlaubt else zeiten
+        return erlaubt
+
+
 @app.post("/api/anfrage")
-def mandatsanfrage(a: Anfrage):
+def mandatsanfrage(a: Anfrage, request: Request):
     """Online-Mandatsanfrage (öffentlich, aber nur aus dem LAN) – legt
     ein Mandat 'anfrage-<ts>' an und speichert das Anliegen als Notiz."""
     if not a.name.strip() or not a.anliegen.strip() or len(a.anliegen) > 3000:
         raise HTTPException(400, "Name und Anliegen erforderlich (max. 3000 Zeichen)")
+    if not _anfrage_erlaubt(request.client.host if request.client else "?"):
+        raise HTTPException(429, "Zu viele Anfragen, bitte später erneut versuchen")
     slug = f"anfrage-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
     p = agent.create_mandate(slug, a.name.strip()[:100])
     fee_memory.add(p, "notiz",
-                   f"Mandatsanfrage ({a.email} / {a.telefon}): {a.anliegen.strip()}",
+                   f"Mandatsanfrage ({a.email[:200]} / {a.telefon[:50]}): {a.anliegen.strip()}",
                    quelle="webformular")
     db.audit("anfrage", "mandatsanfrage", slug, a.name)
     return {"ok": True, "slug": slug}
@@ -318,15 +406,17 @@ def mandate_detail(slug: str):
 
 
 @app.post("/api/mandates/{slug}/documents")
-def upload_document(slug: str, file: UploadFile = File(...)):
+def upload_document(slug: str, request: Request, file: UploadFile = File(...)):
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
     # filename sanitizen: "../../x" darf nicht aus der Temp-Datei ausbrechen
     safe_name = Path(file.filename or "").name or "upload"
+    daten = _upload_lesen(file)
+    db.audit(_user(request), "dokument-upload", slug, safe_name)
     with tempfile.TemporaryDirectory(prefix="fee_") as td:
         tmp = Path(td) / safe_name
-        tmp.write_bytes(file.file.read())
+        tmp.write_bytes(daten)
         try:
             result = headroom.run_heavy(ocr.process_document, tmp, p)
             if result.get("ok"):
@@ -342,10 +432,16 @@ def upload_document(slug: str, file: UploadFile = File(...)):
 
 
 @app.post("/api/mandates/{slug}/chat")
-def chat(slug: str, req: ChatRequest):
+def chat(slug: str, req: ChatRequest, request: Request):
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
+    cfg = load_config()
+    extern = netconfig.endpoint_extern(cfg["endpoint"])
+    if extern and not req.extern_ok:
+        raise HTTPException(409, "Cloud-Modell: Übertragung der Mandatsdaten erst bestätigen")
+    db.audit(_user(request), "ki-analyse", slug,
+             ("extern: " if extern else "lokal: ") + (urlsplit(cfg["endpoint"]).hostname or ""))
     ctx = ""
     md = p / "MANDAT.md"
     if md.exists():
@@ -358,7 +454,7 @@ def chat(slug: str, req: ChatRequest):
                 key=lambda d: d.stat().st_mtime, reverse=True)[:3]:
             ctx += f"\n\n--- Dokument {doc.stem} ---\n" + \
                 doc.read_text(encoding="utf-8", errors="replace")[:6000]
-    result = agent.run_workflow(req.question, ctx, load_config(),
+    result = agent.run_workflow(req.question, ctx, cfg,
                                 mandate_dir=p)
     return result
 
@@ -442,6 +538,26 @@ def frist_erledigt(slug: str, fid: int, request: Request):
     if not db.frist_erledigt(fid, slug):
         raise HTTPException(404, "Frist nicht gefunden")
     db.audit(_user(request), "frist-erledigt", slug, f"#{fid}")
+    return {"ok": True}
+
+
+@app.post("/api/mandates/{slug}/fristen/{fid}/oeffnen")
+def frist_oeffnen(slug: str, fid: int, request: Request):
+    if not db.frist_erledigt(fid, slug, erledigt=False):
+        raise HTTPException(404, "Frist nicht gefunden")
+    db.audit(_user(request), "frist-wieder-geoeffnet", slug, f"#{fid}")
+    return {"ok": True}
+
+
+@app.put("/api/mandates/{slug}/fristen/{fid}")
+def frist_aendern(slug: str, fid: int, f: Frist, request: Request):
+    if not _datum_ok(f.datum) or not f.text.strip():
+        raise HTTPException(400, "Gültiges Datum (JJJJ-MM-TT) und Text erforderlich")
+    alt = db.frist_aendern(fid, slug, f.datum, f.text.strip()[:500])
+    if not alt:
+        raise HTTPException(404, "Frist nicht gefunden")
+    db.audit(_user(request), "frist-aendern", slug,
+             f"#{fid}: {alt['datum']} → {f.datum}; vorher: {alt['text']}")
     return {"ok": True}
 
 
@@ -561,6 +677,68 @@ def rechnungen_liste(slug: str):
     return db.rechnungen(slug)
 
 
+class Kanzlei(BaseModel):
+    name: str = Field("", max_length=200)
+    strasse: str = Field("", max_length=200)
+    plz: str = Field("", max_length=10)
+    ort: str = Field("", max_length=100)
+    ansprechpartner: str = Field("", max_length=100)
+    telefon: str = Field("", max_length=50)
+    email: str = Field("", max_length=200)
+    iban: str = Field("", max_length=40)
+    steuernummer: str = Field("", max_length=30)
+    ust_id: str = Field("", max_length=20)
+    steuer: Literal["", "19", "klein"] = ""
+    zahlungsziel: int = Field(14, ge=0, le=365)
+
+
+class Empfaenger(BaseModel):
+    name: str = Field("", max_length=200)
+    strasse: str = Field("", max_length=200)
+    plz: str = Field("", max_length=10)
+    ort: str = Field("", max_length=100)
+    email: str = Field("", max_length=200)
+    referenz: str = Field("", max_length=100)  # z. B. Leitweg-ID
+
+
+def _sauber(m: BaseModel) -> dict:
+    """Leerraum vereinheitlichen; Steuerzeichen wären ungültiges XML."""
+    return {k: " ".join("".join(z if z.isprintable() else " " for z in v).split())
+            if isinstance(v, str) else v for k, v in m.model_dump().items()}
+
+
+@app.get("/api/kanzlei")
+def kanzlei_lesen(request: Request):
+    require_admin(request)
+    return Kanzlei(**db.kanzlei())
+
+
+@app.put("/api/kanzlei")
+def kanzlei_speichern(k: Kanzlei, request: Request):
+    require_admin(request)
+    d = _sauber(k)
+    d["iban"] = d["iban"].replace(" ", "").upper()
+    d["ust_id"] = d["ust_id"].replace(" ", "").upper()
+    db.kanzlei_set(d)
+    db.audit(_user(request), "kanzleidaten")
+    return {"ok": True}
+
+
+@app.get("/api/mandates/{slug}/empfaenger")
+def empfaenger_lesen(slug: str):
+    _mandat(slug)
+    return Empfaenger(**db.empfaenger(slug))
+
+
+@app.put("/api/mandates/{slug}/empfaenger")
+def empfaenger_speichern(slug: str, e: Empfaenger, request: Request):
+    require_admin(request)
+    _mandat(slug)
+    db.empfaenger_set(slug, _sauber(e))
+    db.audit(_user(request), "rechnungsempfaenger", slug)
+    return {"ok": True}
+
+
 class RechnungNeu(BaseModel):
     stundensatz: float | str = ""  # leer = Wert aus den Einstellungen
 
@@ -576,7 +754,11 @@ def rechnung_neu(slug: str, request: Request, neu: RechnungNeu | None = None):
     if stundensatz <= 0:
         raise HTTPException(400, "Erst einen Stundensatz eingeben oder in den "
                                  "Einstellungen festlegen")
-    r = db.rechnung_erstellen(slug, stundensatz)
+    from . import xrechnung
+    kanzlei, empfaenger = db.kanzlei(), db.empfaenger(slug)
+    if fehlt := xrechnung.fehler(kanzlei, empfaenger):
+        raise HTTPException(400, "Rechnung nicht möglich. " + "; ".join(fehlt))
+    r = db.rechnung_erstellen(slug, stundensatz, kanzlei, empfaenger)
     if not r:
         raise HTTPException(400, "Keine offenen (abgerechneten) Zeiten vorhanden")
     db.audit(_user(request), "rechnung-erstellen", slug, r["nummer"])
@@ -627,25 +809,45 @@ def rechnung_druck(slug: str, rid: str):
     r = db.rechnung(int(rid), slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
-    pos = "\n".join(
-        f"<tr><td>{p['datum']}</td><td style='text-align:right'>{p['minuten']} Min.</td>"
-        f"<td>{escape(p['text'])}</td></tr>" for p in r["positionen"])
+    d = r["daten"]
+    if not d:
+        raise HTTPException(409, "Alte Rechnung ohne Pflichtangaben: bitte neu klären")
+    from . import xrechnung
+    k, e = d["kanzlei"], d["empfaenger"]
+
+    def de(tag):
+        return date.fromisoformat(tag).strftime("%d.%m.%Y")
+
+    def euro(x):
+        return f"{x:,.2f} €".translate(str.maketrans(",.", ".,"))
+
+    pos = "".join(
+        f"<tr><td>{de(p['datum'])}</td><td>{escape(p['text'])}</td>"
+        f"<td class='r'>{p['minuten']}</td><td class='r'>{euro(p['betrag'])}</td></tr>"
+        for p in d["positionen"])
+    steuer = (f"<tr><td colspan='3'>zzgl. 19 % Umsatzsteuer</td><td class='r'>{euro(d['ust'])}</td></tr>"
+              if k["steuer"] == "19" else
+              f"<tr><td colspan='4'>{escape(xrechnung.KLEIN)}</td></tr>")
+    nummern = " · ".join(f"{t}: {escape(k[f])}" for f, t in
+                         (("steuernummer", "Steuernummer"), ("ust_id", "USt-IdNr.")) if k.get(f))
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
-<title>Rechnung {r['nummer']}</title>
+<title>Rechnung {escape(r['nummer'])}</title>
 <style>body{{font-family:Georgia,serif;max-width:700px;margin:40px auto;color:#111}}
 h1{{font-size:20px;border-bottom:2px solid #111}} table{{width:100%;border-collapse:collapse;font-size:14px}}
-td,th{{padding:6px;border-bottom:1px solid #ccc;text-align:left}}
+td,th{{padding:6px;border-bottom:1px solid #ccc;text-align:left}} .r{{text-align:right}}
 .summe{{font-weight:bold;font-size:16px;border-top:2px solid #111}}
-.hinweis{{color:#666;font-size:12px;margin-top:30px}}</style></head>
+.klein{{font-size:12px}}</style></head>
 <body onload="window.print()">
-<h1>Rechnung {r['nummer']}</h1>
-<p>Mandat: {escape(r['mandate'])} &nbsp;·&nbsp; Datum: {r['datum']} &nbsp;·&nbsp;
-Stundensatz: {r['stundensatz']:.2f} €</p>
-<table><tr><th>Datum</th><th>Zeit</th><th>Leistung</th></tr>{pos}
-<tr class="summe"><td colspan="2">Summe: {r['summe_min']//60} h {r['summe_min']%60} Min.</td>
-<td>{r['betrag']:.2f} €</td></tr></table>
-<p class="hinweis">Vorlage – keine Umsatzsteuerrechnung im Sinne des UStG.
-Bitte steuerlich prüfen lassen.</p>
+<p class="klein">{escape(k['name'])} · {escape(k['strasse'])} · {escape(k['plz'])} {escape(k['ort'])}</p>
+<p>{escape(e['name'])}<br>{escape(e['strasse'])}<br>{escape(e['plz'])} {escape(e['ort'])}</p>
+<h1>Rechnung {escape(r['nummer'])}</h1>
+<p>Rechnungsdatum: {de(r['datum'])}<br>Leistungszeitraum: {de(d['von'])} bis {de(d['bis'])}<br>
+Stundensatz (netto): {euro(r['stundensatz'])}</p>
+<table><tr><th>Datum</th><th>Leistung</th><th class="r">Minuten</th><th class="r">Betrag</th></tr>{pos}
+<tr><td colspan="3">Nettobetrag</td><td class="r">{euro(d['netto'])}</td></tr>{steuer}
+<tr class="summe"><td colspan="3">Rechnungsbetrag</td><td class="r">{euro(d['brutto'])}</td></tr></table>
+<p>Zahlbar bis {de(d['faellig'])} auf IBAN {escape(k['iban'])}, Verwendungszweck {escape(r['nummer'])}.</p>
+<p class="klein">{escape(k['ansprechpartner'])} · {escape(k['telefon'])} · {escape(k['email'])}<br>{nummern}</p>
 </body></html>"""
     from fastapi.responses import HTMLResponse
     return HTMLResponse(html)
@@ -659,8 +861,18 @@ def portal_link(request: Request, slug: str):
     require_admin(request)
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    token = db.portal_token(slug)
-    return {"ok": True, "url": f"/portal/{token}"}
+    token, bis = db.portal_token(slug)
+    gueltig_bis = date.fromtimestamp(bis).isoformat()
+    db.audit(_user(request), "portal-link", slug, f"gültig bis {gueltig_bis}")
+    return {"ok": True, "url": f"/portal/{token}", "gueltig_bis": gueltig_bis}
+
+
+@app.delete("/api/mandates/{slug}/portal")
+def portal_sperren(slug: str, request: Request):
+    require_admin(request)
+    db.portal_widerrufen(slug)
+    db.audit(_user(request), "portal-widerrufen", slug)
+    return {"ok": True}
 
 
 @app.get("/portal/{token}")
@@ -674,17 +886,19 @@ def portal(token: str):
     if not p.exists():
         return HTMLResponse("<h1>Link ungültig</h1>", status_code=404)
     fristen = db.fristen(slug)
-    offen = [f for f in fristen if not f["erledigt"]]
-    notizen = [e for e in fee_memory.all_entries(p) if e["quelle"] == "handnotiz"][-10:]
+    # Nur für Mandanten Bestimmtes: keine Notizen, keine Vorfristen, keine
+    # ungeprüften Auto-Fristen (enthalten Dokumentauszüge)
+    offen = [f for f in fristen if not f["erledigt"]
+             and not f["text"].startswith(("auto:", "⏰ Vorfrist"))]
     mand = p / "MANDAT.md"
-    sachverhalt = mand.read_text(encoding="utf-8")[:1500] if mand.exists() else ""
+    treffer = re.search(r"^## Sachverhalt[ \t]*\n(.*?)(?=^#{1,2} |\Z)",
+                        mand.read_text(encoding="utf-8") if mand.exists() else "",
+                        re.M | re.S)
+    sachverhalt = treffer[1].strip()[:1500] if treffer else ""
     fr_rows = "".join(
         f"<tr class='{'ueber' if f['ueberfaellig'] else ''}'><td>{f['datum']}</td>"
         f"<td>{'⚠️ ' if f['ueberfaellig'] else ''}{escape(f['text'])}</td></tr>"
         for f in offen) or "<tr><td colspan=2>Keine offenen Fristen</td></tr>"
-    no_rows = "".join(
-        f"<li><b>{time.strftime('%d.%m.%Y', time.localtime(n['t']))}:</b> {escape(n['inhalt'])}</li>"
-        for n in notizen) or "<li>Keine Notizen</li>"
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <title>Mandat {escape(slug)}</title>
 <style>body{{font-family:Georgia,serif;max-width:700px;margin:40px auto;color:#111}}
@@ -697,8 +911,7 @@ pre{{white-space:pre-wrap;font-size:13px}}</style></head>
 <h1>Mandat: {escape(slug)}</h1>
 <h2>Sachverhalt</h2><pre>{escape(sachverhalt)}</pre>
 <h2>Offene Fristen</h2><table>{fr_rows}</table>
-<h2>Aktuelle Notizen</h2><ul>{no_rows}</ul>
-<p class="hinweis">Diese Seite zeigt einen Auszug Ihres Mandats und ist keine
+<p class="hinweis">Die Fristenliste ist möglicherweise nicht vollständig. Diese Seite zeigt einen Auszug Ihres Mandats und ist keine
 Rechtsberatung im Sinne des RDG. Bei Fristen: bitte umgehend Kontakt aufnehmen.</p>
 </body></html>"""
     return HTMLResponse(html)
@@ -778,8 +991,12 @@ def termine_api(bis: str = "2100-12-31", mandate: str = ""):
 
 @app.post("/api/termine")
 def termin_api(t: Termin):
-    if not _datum_ok(t.datum) or not t.titel.strip():
-        raise HTTPException(400, "Datum (JJJJ-MM-TT) und Titel erforderlich")
+    if not _datum_ok(t.datum) or not t.titel.strip() or \
+            not re.fullmatch(r"(([01]?\d|2[0-3]):[0-5]\d)?", t.uhrzeit):
+        raise HTTPException(400, "Datum (JJJJ-MM-TT), gültige Uhrzeit (HH:MM oder leer) "
+                                 "und Titel erforderlich")
+    if t.uhrzeit:
+        t.uhrzeit = t.uhrzeit.zfill(5)  # "9:30" → "09:30", sonst falsch sortiert
     if t.mandate and not agent.mandate_path(t.mandate).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
     return db.termin_add(t.mandate or None, t.datum, t.uhrzeit[:5], t.titel.strip()[:200])
@@ -856,13 +1073,14 @@ def suche_api(q: str = ""):
     """Globale Volltextsuche über alle Mandats-Dokumente + DB-Einträge."""
     if len(q) < 3:
         return []
-    import re as _re
-    rx = _re.compile(_re.escape(q), _re.I)
-    treffer = []
-    root = agent.MANDATE_DIR
-    if root.exists():
-        for txt in root.rglob("dokumente/*.txt"):
-            mandate = txt.relative_to(root).parts[0]
+    rx = re.compile(re.escape(q), re.I)
+    aktiv = [m["slug"] for m in agent.list_mandates()]  # ohne Archiv
+    treffer = [{"mandate": m, "datei": art, "kontext": text[:200]}
+               for m, art, text in db.suche(q) if m in aktiv][:25]
+    for mandate in aktiv:
+        ordner = agent.mandate_path(mandate)
+        for txt in [ordner / "MANDAT.md", *sorted((ordner / "dokumente").glob("*.txt")),
+                    *sorted((ordner / "dokumente").glob("*.csv"))]:
             try:
                 inhalt = txt.read_text(encoding="utf-8", errors="replace")
             except Exception:  # noqa: BLE001
@@ -882,7 +1100,7 @@ def export_api(request: Request):
     with db.conn() as c:
         daten = {}
         for t in ("settings", "users", "fristen", "kontakte", "zeiten",
-                  "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "audit"):
+                  "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "empfaenger", "audit"):
             cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
             daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]
     # Zugangsdaten gehören nicht in eine Exportdatei
@@ -902,7 +1120,9 @@ def kollision_api(slug: str, request: Request, gegner: str = ""):
 
 
 @app.get("/api/audit")
-def audit_api(mandate: str = "", request: Request = None):
+def audit_api(request: Request, mandate: str = ""):
+    if not mandate:
+        require_admin(request)
     return db.audit_liste(mandate)
 
 
@@ -910,17 +1130,19 @@ def audit_api(mandate: str = "", request: Request = None):
 
 @app.get("/api/mandates/{slug}/rechnungen/{rid}/xrechnung")
 def xrechnung_api(slug: str, rid: int):
-    """Rechnung als XML-Entwurf (keine gültige E-Rechnung)."""
-    from fastapi.responses import Response
+    """Rechnung im Format XRechnung 3.0 (CII), noch nicht mit KoSIT geprüft."""
     from . import xrechnung
     r = db.rechnung(int(rid), slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
-    k = next((k for k in db.kontakte(slug) if k["rolle"] == "mandant"), {})
-    xml = xrechnung.entwurf(r, "FEE-Agent Kanzlei", k.get("name", slug))
-    return Response(xml, media_type="application/xml",
+    if not r["daten"]:
+        raise HTTPException(409, "Alte Rechnung ohne Pflichtangaben: keine E-Rechnung möglich")
+    if not r["daten"]["empfaenger"].get("email"):
+        raise HTTPException(409, "Für die E-Rechnung fehlte beim Erstellen die E-Mail "
+                                 "des Empfängers")
+    return Response(xrechnung.xml(r), media_type="application/xml",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{r["nummer"]}-entwurf.xml"'})
+                             f'attachment; filename="{r["nummer"]}-xrechnung-ungeprueft.xml"'})
 
 
 # ------------------------------------------------------------------ Diktat
@@ -940,7 +1162,7 @@ def diktat_api(slug: str, file: UploadFile = File(...)):
     # Audio und Abschrift sind vertraulich: Ordner wird immer komplett gelöscht
     with tempfile.TemporaryDirectory(prefix="fee_") as td:
         tmp = Path(td) / ("diktat" + (Path(file.filename or "").suffix or ".wav"))
-        tmp.write_bytes(file.file.read())
+        tmp.write_bytes(_upload_lesen(file))
         try:
             r = subprocess.run(["whisper", str(tmp), "--model", "base",
                                 "--language", "de", "--output_format", "txt",
@@ -975,14 +1197,196 @@ def paperless_raus(slug: str, request: Request):
     return paperless.an_paperless_senden(docs[-1])
 
 
+# ------------------------------------------------------------------ Dokumente
+
+def _mandat(slug: str) -> Path:
+    p = agent.mandate_path(slug)
+    if not p.exists():
+        raise HTTPException(404, "Mandat nicht gefunden")
+    return p
+
+
+def _originale(p: Path) -> dict:
+    """Name → Datei. Zugriff nur über diese Liste, nie über einen Pfad vom Client."""
+    return {f.name: f for f in (p / "eingang").glob("*")
+            if f.is_file() and not f.is_symlink()}
+
+
+def _volltext(p: Path, original: Path) -> Path | None:
+    return next((t for e in (".txt", ".csv")
+                 if (t := p / "dokumente" / (original.stem + e)).is_file()), None)
+
+
+@app.get("/api/mandates/{slug}/dokumente")
+def dokumente_liste(slug: str):
+    p = _mandat(slug)
+    docs = sorted(_originale(p).values(), key=lambda f: f.stat().st_mtime, reverse=True)
+    return [{"name": f.name, "bytes": f.stat().st_size,
+             "datum": date.fromtimestamp(f.stat().st_mtime).isoformat(),
+             "text": _volltext(p, f) is not None} for f in docs]
+
+
+@app.get("/api/mandates/{slug}/dokumente/{name}")
+def dokument_laden(slug: str, name: str, request: Request):
+    f = _originale(_mandat(slug)).get(name)
+    if not f:
+        raise HTTPException(404, "Dokument nicht gefunden")
+    db.audit(_user(request), "dokument-abruf", slug, name)
+    # Immer Download, nie im Browser anzeigen: HTML/SVG könnte Skripte enthalten
+    return FileResponse(f, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}"})
+
+
+@app.get("/api/mandates/{slug}/dokumente/{name}/text")
+def dokument_text(slug: str, name: str, request: Request):
+    p = _mandat(slug)
+    f = _originale(p).get(name)
+    t = _volltext(p, f) if f else None
+    if not t:
+        raise HTTPException(404, "Kein Text vorhanden")
+    db.audit(_user(request), "dokument-abruf", slug, f"{name} (Text)")
+    return {"text": t.read_text(encoding="utf-8", errors="replace")}
+
+
+# ------------------------------------------------------------------ Akte (MANDAT.md)
+
+_akte_lock = threading.Lock()
+
+
+class Akte(BaseModel):
+    text: str
+    stand: str  # Prüfsumme der geladenen Fassung
+
+
+def _akte_lesen(p: Path) -> dict:
+    md = p / "MANDAT.md"
+    text = md.read_text(encoding="utf-8") if md.exists() else ""
+    return {"text": text, "stand": hashlib.sha256(text.encode()).hexdigest()}
+
+
+@app.get("/api/mandates/{slug}/akte")
+def akte_lesen(slug: str):
+    return _akte_lesen(_mandat(slug))
+
+
+@app.put("/api/mandates/{slug}/akte")
+def akte_speichern(slug: str, a: Akte, request: Request):
+    p = _mandat(slug)
+    if not a.text.strip() or len(a.text) > 200_000:
+        raise HTTPException(400, "Text fehlt oder ist zu lang (max. 200.000 Zeichen)")
+    with _akte_lock:
+        alt = _akte_lesen(p)
+        if alt["stand"] != a.stand:
+            raise HTTPException(409, "Die Akte wurde inzwischen geändert. Deinen Text "
+                                     "kopieren, Seite neu laden und zusammenführen.")
+        # Vorherige Fassung aufheben, dann atomar ersetzen
+        versionen = p / "versionen"
+        versionen.mkdir(exist_ok=True)
+        name = f"MANDAT-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.md"
+        (versionen / name).write_text(alt["text"], encoding="utf-8")
+        tmp = p / ".MANDAT.md.neu"
+        tmp.write_text(a.text, encoding="utf-8")
+        tmp.replace(p / "MANDAT.md")
+        db.audit(_user(request), "akte-geaendert", slug, name)
+        return {"ok": True, "stand": _akte_lesen(p)["stand"]}
+
+
+# ------------------------------------------------------------------ Archiv
+
+def _archiv() -> dict:
+    """Ordnername → (Mandatsname, Archivierungszeit)."""
+    ordner = agent.MANDATE_DIR / "_archiv"
+    return {p.name: (m[1], int(m[2])) for p in (ordner.iterdir() if ordner.exists() else ())
+            if p.is_dir() and not p.is_symlink()
+            and (m := re.fullmatch(r"(.+)-(\d{10,})", p.name))}
+
+
+@app.get("/api/archiv")
+def archiv_liste(request: Request):
+    require_admin(request)
+    return [{"name": n, "slug": s, "datum": date.fromtimestamp(t).isoformat()}
+            for n, (s, t) in sorted(_archiv().items(), key=lambda e: -e[1][1])]
+
+
+@app.post("/api/archiv/{name}/wiederherstellen")
+def archiv_wiederherstellen(name: str, request: Request):
+    require_admin(request)
+    if name not in (eintraege := _archiv()):
+        raise HTTPException(404, "Nicht im Archiv gefunden")
+    slug = eintraege[name][0]
+    ziel = agent.mandate_path(slug)
+    if ziel.exists():
+        raise HTTPException(409, "Es gibt schon ein aktives Mandat mit diesem Namen")
+    (agent.MANDATE_DIR / "_archiv" / name).rename(ziel)
+    db.audit(_user(request), "mandat-wiederherstellen", slug, name)
+    return {"ok": True, "slug": slug}
+
+
+# ------------------------------------------------------------------ Kalender/Sicherung
+
+@app.get("/api/kalender.ics")
+def kalender_api(request: Request):
+    from . import kalender
+    db.audit(_user(request), "kalender-export")
+    return Response(
+        kalender.ics([f for f in db.alle_fristen() if not f["erledigt"]],
+                     db.termine_bis("9999-12-31")),
+        media_type="text/calendar",
+        headers={"Content-Disposition": 'attachment; filename="fee-agent.ics"'})
+
+
+class Sicherung(BaseModel):
+    passwort: str = Field("", max_length=200)
+
+
+@app.post("/api/sicherung")
+def sicherung_api(request: Request, s: Sicherung | None = None):
+    require_admin(request)
+    passwort = s.passwort if s else ""
+    if passwort and (len(passwort) < 12 or not passwort.isprintable()):
+        raise HTTPException(400, "Passwort: mindestens 12 druckbare Zeichen")
+    from . import sicherung
+    try:
+        r = sicherung.erstellen(agent.MANDATE_DIR, passwort)
+    except (OSError, RuntimeError) as e:
+        raise HTTPException(500, f"Sicherung fehlgeschlagen: {e}")
+    db.audit(_user(request), "sicherung", "", r["datei"])
+    return r
+
+
 # Muss am Dateiende stehen: main() blockiert, spätere Routen gäbe es sonst nicht
+
+async def _server_gemeinsam(configs: list) -> None:
+    """Mehrere Ports, ein Prozess (gemeinsame Sitzungen). Endet einer, enden alle."""
+    import asyncio
+    import uvicorn
+    server = [uvicorn.Server(c) for c in configs]
+    tasks = [asyncio.create_task(s.serve()) for s in server]
+    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for s in server:
+        s.should_exit = True
+    await asyncio.gather(*tasks)
+
 
 def main():
     import uvicorn
     port = int(os.environ.get("FEE_AGENT_PORT", "8765"))
-    # An alle Interfaces binden – Zugriff regelt die Middleware (Subnetz-Sperre)
+    cert, key = os.environ.get("FEE_TLS_CERT"), os.environ.get("FEE_TLS_KEY")
+    if cert or key:
+        # Unverschlüsselt nur auf diesem Rechner, im Netzwerk nur HTTPS
+        import asyncio
+        tls_port = int(os.environ.get("FEE_TLS_PORT", "8766"))
+        print(f"Dieser Rechner: http://localhost:{port}  ·  Netzwerk: "
+              f"https://{LAN['ip']}:{tls_port}")
+        asyncio.run(_server_gemeinsam([
+            uvicorn.Config(app, host="127.0.0.1", port=port),
+            uvicorn.Config(app, host=os.environ.get("FEE_BIND", "0.0.0.0"), port=tls_port,
+                           ssl_certfile=cert or "", ssl_keyfile=key or "")]))
+        return
+    # Standard: alle Interfaces, Zugriff regelt die Middleware (Subnetz-Sperre).
+    # FEE_BIND=127.0.0.1 beschränkt den Zugriff auf diesen Rechner.
     print(f"GUI im Netzwerk: http://{LAN['ip']}:{port}  (Subnetz {LAN['subnetz']})")
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=os.environ.get("FEE_BIND", "0.0.0.0"), port=port)
 
 
 if __name__ == "__main__":

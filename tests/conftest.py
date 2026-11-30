@@ -33,6 +33,7 @@ def test_env(tmp_path, monkeypatch):
 
     from fastapi.testclient import TestClient
     from feeagent import server
+    getattr(server, "_anfragen", {}).clear()
     client = TestClient(server.app, client=("10.0.0.51", 5))
     return client
 
@@ -42,3 +43,18 @@ def client(test_env):
     """Eingeloggter Test-Client (b3n/test)."""
     test_env.post("/api/login", json={"username": "b3n", "password": "test"})
     return test_env
+
+
+KANZLEI = {"name": "Kanzlei Müller & Söhne", "strasse": "Testweg 1", "plz": "12345",
+           "ort": "Musterstadt", "ansprechpartner": "Erika Muster",
+           "telefon": "+49 30 1234567", "email": "kanzlei@example.com",
+           "iban": "DE89 3704 0044 0532 0130 00", "steuernummer": "123/456/78901",
+           "ust_id": "DE123456789", "steuer": "19", "zahlungsziel": 14}
+EMPFAENGER = {"name": "Käufer <GmbH>", "strasse": "Beispielallee 2", "plz": "54321",
+              "ort": "Beispielort", "email": "rechnung@example.org"}
+
+
+def stammdaten(client, slug, **kanzlei):
+    """Erfundene Pflichtangaben für Rechnungen."""
+    assert client.put("/api/kanzlei", json={**KANZLEI, **kanzlei}).status_code == 200
+    assert client.put(f"/api/mandates/{slug}/empfaenger", json=EMPFAENGER).status_code == 200

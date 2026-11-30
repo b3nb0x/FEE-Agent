@@ -14,6 +14,9 @@ RE_DATUM_DE = re.compile(
 RE_DATUM_ISO = re.compile(
     r"\b(?:bis\s+(?:zum\s+)?|zum\s+|spätestens\s+(?:am\s+)?|Frist:?\s*(?:bis\s+)?|"
     r"innerhalb\s+von\s+)?(20\d{2})-(\d{2})-(\d{2})\b", re.I)
+# Zweistelliges Jahr ("15.03.27"), aber keine IP-Adressen/Versionsnummern
+RE_DATUM_KURZ = re.compile(
+    r"(?<![\d.])(\d{1,2})\.(0?[1-9]|1[0-2])\.([2-5]\d)\b(?!\.?\d)")
 _ZAHLWORT = {"ein": 1, "eine": 1, "einem": 1, "einen": 1, "einer": 1, "eines": 1,
              "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7,
              "acht": 8, "neun": 9, "zehn": 10, "elf": 11, "zwölf": 12}
@@ -33,6 +36,7 @@ def _daten(text: str) -> list:
     out = []
     for rx, lesen in (
             (RE_DATUM_DE, lambda m: (m[3], m[2], m[1])),
+            (RE_DATUM_KURZ, lambda m: ("20" + m[3], m[2], m[1])),
             (RE_DATUM_ISO, lambda m: (m[1], m[2], m[3])),
             (RE_DATUM_TEXT, lambda m: (m[3], MONAT[m[2].lower()], m[1]))):
         for m in rx.finditer(text):
@@ -80,7 +84,7 @@ def extrahieren(text: str, quell_datum: date | None = None) -> list:
 
     for m, d in _daten(text):
         _add(d, text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
-    RE_ZUGANG = re.compile(r"(?:Zugang|Datum|Erhalt|bekannt)[:\s]*(\d{1,2})\.(\d{1,2})\.(\d{4})", re.I)
+    RE_ZUGANG = re.compile(r"(?:Zugang|Datum|Erhalt|bekannt)[:\s]*(\d{1,2})\.(\d{1,2})\.((?:20)?\d{2})\b", re.I)
     for m in RE_RELATIV.finditer(text):
         zahl = _ZAHLWORT.get(m.group(1).lower()) or int(m.group(1))
         if not zahl:
@@ -90,7 +94,7 @@ def extrahieren(text: str, quell_datum: date | None = None) -> list:
         zm = RE_ZUGANG.search(umfeld)
         if zm:
             try:
-                b = date(int(zm.group(3)), int(zm.group(2)), int(zm.group(1)))
+                b = date(2000 + int(zm.group(3)) % 100, int(zm.group(2)), int(zm.group(1)))
             except ValueError:
                 b = basis
         else:

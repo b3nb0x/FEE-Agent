@@ -4,11 +4,13 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 import pytest
+from conftest import stammdaten
 from fastapi.testclient import TestClient
 
 
 def _mandat(client, slug="tf"):
     assert client.post("/api/mandates", json={"slug": slug, "anzeigename": "T"}).status_code == 200
+    stammdaten(client, slug)
 
 
 def _rechnung(client, slug="tf", text="t"):
@@ -286,12 +288,12 @@ def test_stundensatz_und_zahlstatus_validiert(client):
     assert client.post(url + "mahnung").json()["gezahlt_am"] == ""
 
 
-def test_xml_entwurf_wohlgeformt_und_gekennzeichnet(client):
+def test_xrechnung_wohlgeformt(client):
     _mandat(client)
     rid = _rechnung(client)["id"]
     r = client.get(f"/api/mandates/tf/rechnungen/{rid}/xrechnung")
     ET.fromstring(r.text)
-    assert "ENTWURF" in r.text and "entwurf" in r.headers["content-disposition"]
+    assert "ungeprueft" in r.headers["content-disposition"]
 
 
 # ---------------------------------------------------------------- Dokumente
