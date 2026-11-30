@@ -14,6 +14,8 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `api/gemeinsam.py` | Hilfen, die mehrere Schnittstellen brauchen |
 | `analysen.py`, `agent.py` | KI-Analysen im Hintergrund, Aufrufe der Subagenten |
 | `freigabe.py` | Regeln für KI-Ziele und Cloud-Freigaben. Rechnet nur, ohne Datenbankzugriff |
+| `sicherung.py` | Sicherungen bauen und prüfen, von Hand und per `--pruefen` (ohne FastAPI) |
+| `autosicherung.py`, `schluessel.py`, `sicherungsziel.py` | Zeitplan und Aufbewahrung, öffentlicher GnuPG-Schlüssel, Zugriff auf das NAS |
 | `datenschutz.py` | Vorlage und Prüfregeln für den Hinweis am Anfrageformular |
 | `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
 | `schema.py` | Tabellen und Migrationen, nur hinzufügend |
@@ -49,4 +51,15 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 10. **Nutzer ändern:** laden, den letzten Admin prüfen und speichern immer unter `auth._lock` (nicht verschachteln).
 11. **Ohne Anmeldung** erreichbar sind nur die Wege in `schutz.OFFEN` und `OFFENE_PFADE`
     (ein Test prüft die vollständige Liste).
-12. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+12. **Sicherungen:** `sicherung.sperre` schützt nur lokale Arbeit (Bauen, Prüfen,
+    Verschlüsseln) und das endgültige Löschen. Web-Anfragen warten nie darauf (409).
+    `autosicherung.lauf_sperre` schützt den ganzen automatischen Lauf und das Einrichten des
+    Ziels. Reihenfolge: `lauf_sperre` → `sicherung.sperre` → Datenbank-Transaktion. Beim
+    Arbeiten nie `fall_sperre` oder eine Transaktion halten. Alles gilt nur in einem
+    Serverprozess.
+13. **Sicherungsziel:** nur über `sicherungsziel.ziel_oeffnen()` und nur im Hintergrund, nie in
+    einer Web-Anfrage. Der Zeitplan startet nur in `server.main()`.
+14. **Fehler bei Sicherungen:** nur über `sicherung.meldung()` ausgeben. Der Text eines
+    `OSError` enthält Pfade und damit Fallnamen. Die Tabelle `sicherungen` steht nicht im
+    Export: Sie enthält Ziel- und Schlüsselangaben, aber keine Kanzleidaten.
+15. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.

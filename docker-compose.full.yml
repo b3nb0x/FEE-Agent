@@ -9,10 +9,18 @@ services:
     volumes:
       - ./data:/data
       - ./bea-inbox:/bea-inbox
+      # Optional, automatische Sicherungen: erst docs/SICHERUNG.md lesen, NAS am Host
+      # einhängen, dann diese Zeilen und die Variable unten einkommentieren.
+      # - type: bind
+      #   source: /mnt/fee-sicherung
+      #   target: /sicherung
+      #   bind:
+      #     create_host_path: false
       - ./paperless-consume:/paperless-consume
     environment:
       - FEE_MANDATE_DIR=/data/mandate
       - FEE_HOST_IP=${FEE_HOST_IP:-}
+      # - FEE_BACKUP_EXTERN=/sicherung
       # Container „ollama" unten gilt als lokales Modell (keine Cloud-Warnung)
       - FEE_LOKALE_HOSTS=ollama
     depends_on: [paperless-ngx]

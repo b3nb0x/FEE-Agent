@@ -23,6 +23,8 @@ const SEITEN = {
 
 const kopf = document.getElementById('kopf');
 const inhalt = document.getElementById('inhalt');
+const warnung = h('div', { class: 'warnung kopfwarnung', role: 'alert', hidden: true });
+inhalt.before(warnung);
 let ansicht = new AbortController();
 let letzterNutzer = null;
 
@@ -47,6 +49,18 @@ function zeigeKopf(aktiv) {
     }));
 }
 
+function setzeWarnung(texte) {
+  const text = texte.map(t => `⚠️ ${t}`).join('\n');
+  if (warnung.textContent !== text) warnung.textContent = text;  // sonst wird sie ständig neu vorgelesen
+  warnung.hidden = !text;
+}
+
+// Auf jeder Seite, aber nur für Admins. Liest nur den gespeicherten Stand, nie das NAS.
+function pruefeSicherung(signal) {
+  if (!istAdmin()) { setzeWarnung([]); return; }
+  lesen('/api/sicherung/status', signal).then(s => setzeWarnung(s.warnungen), () => {});
+}
+
 async function zeige() {
   // Alte Ansicht zuerst vollständig beenden: Sie darf nichts mehr anzeigen
   ansicht.abort();
@@ -54,6 +68,7 @@ async function zeige() {
   dialogeSchliessen();
   document.title = 'FEE-Agent';  // nie den Namen des vorigen Falls stehen lassen
   inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
+  pruefeSicherung(a.signal);
   if (!zustand.nutzer) {
     kopf.hidden = true;
     kopf.replaceChildren();

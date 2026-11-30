@@ -458,6 +458,11 @@ def mandat_loeschen(mandate: str, kennung: str) -> None:
                 c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
             c.execute("UPDATE audit SET mandate=?, detail='' WHERE mandate=?",
                       (kennung, mandate))
+            # Nur Zeitpunkt und letzte Sicherung, kein Name. Die Nummer gilt auch,
+            # wenn die Uhr verstellt war.
+            bis = c.execute("SELECT COALESCE(MAX(id), 0) FROM sicherungen").fetchone()[0]
+            c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('letzte_loeschung',?)",
+                      (json.dumps({"zeit": int(time.time()), "bis_id": bis}),))
         c.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # auch aus der WAL-Datei
     finally:
         c.close()
@@ -862,3 +867,66 @@ def ki_einstellungen_speichern(werte: dict, nutzer: str) -> int:
                f"lokal: {freigabe.host(neu['lokal']) or '–'}, "
                f"cloud: {freigabe.host(neu['cloud']) or '–'}")
     return anzahl
+
+
+# ------------------------------------------------------------------ Automatische Sicherungen
+
+_SICHERUNG = ("id", "gestartet", "beendet", "art", "ziel_id", "datei", "sha256", "bytes",
+              "schluessel", "status", "fehler", "geloescht_am")
+_AUTOSICHERUNG = {"schluessel": "", "fingerabdruck": "", "ablauf": 0, "bestaetigt_am": 0,
+                  "code": None, "ziel_id": "", "ziel_am": 0, "aktiv": False, "aktiv_seit": 0,
+                  "warnung": "", "unbekannt": 0}
+
+
+def _autosicherung(c) -> dict:
+    r = c.execute("SELECT value FROM settings WHERE key='autosicherung'").fetchone()
+    return {**_AUTOSICHERUNG, **(json.loads(r[0]) if r else {})}
+
+
+def autosicherung() -> dict:
+    with conn() as c:
+        return _autosicherung(c)
+
+
+def autosicherung_aendern(aendern):
+    """aendern(cfg) passt die Einstellungen in einer Transaktion an; liefert dessen Ergebnis."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        cfg = _autosicherung(c)
+        ergebnis = aendern(cfg)
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('autosicherung',?)",
+                  (json.dumps(cfg),))
+    return ergebnis
+
+
+def sicherungen() -> list:
+    """Alle automatischen Läufe, neueste zuerst."""
+    with conn() as c:
+        return [dict(zip(_SICHERUNG, r)) for r in c.execute(
+            f"SELECT {', '.join(_SICHERUNG)} FROM sicherungen ORDER BY id DESC")]
+
+
+def sicherung_neu(art: str, ziel_id: str, schluessel: str) -> int:
+    with conn() as c:
+        return c.execute("INSERT INTO sicherungen(gestartet,art,ziel_id,schluessel,status) "
+                         "VALUES(?,?,?,?,'laeuft')",
+                         (int(time.time()), art, ziel_id, schluessel)).lastrowid
+
+
+def sicherung_setzen(sid: int, **felder) -> None:
+    with conn() as c:
+        c.execute(f"UPDATE sicherungen SET {', '.join(f + '=?' for f in felder)} WHERE id=?",
+                  (*felder.values(), sid))
+
+
+def sicherungen_unterbrochen() -> None:
+    """Nur aufrufen, wenn kein Lauf aktiv ist."""
+    with conn() as c:
+        c.execute("UPDATE sicherungen SET status='fehler', beendet=?, fehler='Unterbrochen, "
+                  "z. B. durch einen Neustart' WHERE status='laeuft'", (int(time.time()),))
+
+
+def letzte_loeschung() -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key='letzte_loeschung'").fetchone()
+    return json.loads(r[0]) if r else None

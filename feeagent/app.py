@@ -16,6 +16,7 @@ from .api import (
     ki,
     portal,
     schriftverkehr,
+    sicherung,
     verwaltung,
     zugang,
 )
@@ -34,7 +35,7 @@ app.middleware("http")(schutz.guard)
 app.middleware("http")(schutz.sicherheits_header)
 
 for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
-              schriftverkehr, portal, verwaltung, datenschutz):
+              schriftverkehr, portal, verwaltung, datenschutz, sicherung):
     app.include_router(modul.router)
 
 

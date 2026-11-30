@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS ki_freigaben(
 -- Höchstens eine aktive Freigabe je Fall
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ki_freigabe_aktiv ON ki_freigaben(mandate)
     WHERE widerrufen_am='';
+-- Automatische Sicherungen, ohne Fallnamen. Zeiten in Sekunden seit 1970 (0 = noch nicht)
+CREATE TABLE IF NOT EXISTS sicherungen(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gestartet INTEGER NOT NULL, beendet INTEGER NOT NULL DEFAULT 0,
+    art TEXT NOT NULL, ziel_id TEXT NOT NULL,
+    datei TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '',
+    bytes INTEGER NOT NULL DEFAULT 0, schluessel TEXT NOT NULL,
+    status TEXT NOT NULL, fehler TEXT NOT NULL DEFAULT '',
+    geloescht_am INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS datenschutz_fassungen(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL, erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,

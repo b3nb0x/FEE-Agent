@@ -1,9 +1,8 @@
-"""Suche, Export, Protokoll und Sicherung."""
+"""Suche, Export und Protokoll."""
 import re
 import time
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Request
 
 from .. import agent, db
 from .gemeinsam import nutzer, require_admin
@@ -63,22 +62,3 @@ def export_api(request: Request):
 def audit_api(request: Request, mandate: str = ""):
     require_admin(request)
     return db.audit_liste(mandate)
-
-
-class Sicherung(BaseModel):
-    passwort: str = Field("", max_length=200)
-
-
-@router.post("/api/sicherung")
-def sicherung_api(request: Request, s: Sicherung | None = None):
-    require_admin(request)
-    passwort = s.passwort if s else ""
-    if passwort and (len(passwort) < 12 or not passwort.isprintable()):
-        raise HTTPException(400, "Passwort: mindestens 12 druckbare Zeichen")
-    from .. import sicherung
-    try:
-        r = sicherung.erstellen(agent.MANDATE_DIR, passwort)
-    except (OSError, RuntimeError) as e:
-        raise HTTPException(500, f"Sicherung fehlgeschlagen: {e}")
-    db.audit(nutzer(request), "sicherung", "", r["datei"])
-    return r

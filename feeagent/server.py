@@ -1,6 +1,7 @@
 """FEE-Agent starten: python -m feeagent.server (oder ./run.sh)."""
 import os
 
+from . import autosicherung
 from .app import app
 from .schutz import LAN
 
@@ -19,6 +20,7 @@ async def _server_gemeinsam(configs: list) -> None:
 
 def main():
     import uvicorn
+    autosicherung.starten()
     port = int(os.environ.get("FEE_AGENT_PORT", "8765"))
     cert, key = os.environ.get("FEE_TLS_CERT"), os.environ.get("FEE_TLS_KEY")
     if cert or key:

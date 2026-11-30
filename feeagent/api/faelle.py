@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import agent, analysen, datenschutz, db
+from .. import agent, analysen, datenschutz, db, sicherung
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from .gemeinsam import fall_ordner, nutzer, originale, require_admin
@@ -333,6 +333,17 @@ class Loeschen(BaseModel):
 def archiv_loeschen(name: str, l: Loeschen, request: Request):
     """Archivierten Fall endgültig löschen. Aktive Fälle nie direkt."""
     require_admin(request)
+    # Nicht warten: Das lokale Bauen einer Sicherung kann lange dauern
+    if not sicherung.sperre.acquire(blocking=False):
+        raise HTTPException(409, "Gerade wird eine Sicherung erstellt oder ein anderer Fall "
+                                 "gelöscht. Bitte danach erneut versuchen.")
+    try:
+        return _endgueltig_loeschen(name, l, request)
+    finally:
+        sicherung.sperre.release()
+
+
+def _endgueltig_loeschen(name: str, l: Loeschen, request: Request) -> dict:
     eintraege = _archiv()
     if name not in eintraege:
         raise HTTPException(404, "Nicht im Archiv gefunden")

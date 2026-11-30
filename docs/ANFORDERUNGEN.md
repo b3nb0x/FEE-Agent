@@ -69,7 +69,12 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S4 | Im Netzwerk HTTPS, unverschlüsselt nur auf diesem Rechner (wenn Zertifikat eingerichtet) | test_runde3 |
 | S5 | Portal nur mit Sachverhalt und geprüften Fristen, 30 Tage gültig, sperrbar | test_runde2 |
 | S6 | Protokoll ohne Passwörter; API-Key nur für Admins und nie im Export; Einstellungen nur über feste Listen ausgeben | test_runde2, test_regression, test_sicherheit |
-| S7 | Sicherung auf Wunsch verschlüsselt, geprüft, vollständig wiederherstellbar | test_runde3 |
+| S7 | Sicherung von Hand, auf Wunsch verschlüsselt, geprüft, vollständig wiederherstellbar; unlesbare und sich ändernde Dateien sind Fehler; Prüfung auch auf einem anderen Gerät (`--pruefen`) | test_runde2, test_runde3, test_sicherung |
+| S10 | Automatische Sicherung nur für einen geprüften öffentlichen Schlüssel; private Schlüssel abgelehnt; einschalten erst nach Fingerabdruckvergleich, Kontrollcode und Einrichten des Ziels | test_sicherung |
+| S11 | Nur verschlüsselt und nur auf das eingerichtete Ziel, nie ersatzweise lokal; Kennung und anderes Dateisystem bei jedem Lauf prüfen; nie etwas ersetzen. Ein hängendes NAS blockiert keine Web-Anfrage | test_sicherung; **offen:** echtes NAS (CIFS/NFS) |
+| S12 | Täglich mit Nachholen; Warnung für Admins auf jeder Seite; die Oberfläche nennt genau, was geprüft ist und was nicht | test_sicherung |
+| S13 | Aufbewahrung 30 Tage, mindestens drei geprüfte; nur erfasste, unveränderte Dateien löschen, auch bei verstellter Uhr. **Offen:** Bestätigung der Fristen durch die Kanzlei | test_sicherung |
+| S14 | Nach dem Löschen eines Falls ohne Namen anzeigen, solange erfasste ältere Sicherungen bestehen | test_sicherung |
 | S8 | Datenbank nur für den Besitzer lesbar; bestehende Datenbanken werden ohne Datenverlust übernommen | test_regression, test_runde2, test_analysen |
 | S9 | Tests berühren nie echte Daten | conftest |
 

@@ -38,11 +38,13 @@ def _nutzer(client, monkeypatch, name="anna"):
 def test_echter_start_hat_alle_routen(test_env, monkeypatch):
     """python -m feeagent.server muss dieselben Routen haben wie der Import."""
     import uvicorn
-    from feeagent import server
-    gestartet = {}
+    from feeagent import autosicherung, server
+    gestartet, zeitplan = {}, []
+    monkeypatch.setattr(autosicherung, "starten", lambda: zeitplan.append(1))
     monkeypatch.setattr(uvicorn, "run", lambda app, **k: gestartet.update(
         pfade=set(app.openapi()["paths"])))
     runpy.run_module("feeagent.server", run_name="__main__")
+    assert zeitplan == [1]  # nur der echte Start startet den Zeitplan
     assert gestartet["pfade"] == set(server.app.openapi()["paths"])
     assert "/api/rvg" in gestartet["pfade"]
 

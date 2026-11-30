@@ -53,6 +53,7 @@ th { color:var(--leise); font-size:13px; }
 .gruen { color:var(--gruen); }
 .marke { padding:2px 8px; border:1px solid var(--rand); border-radius:20px; font-size:13px; white-space:nowrap; }
 .warnung { background:var(--gelb); border:1px solid var(--rand); border-radius:8px; padding:12px; margin:0 0 14px; }
+.kopfwarnung { max-width:1160px; margin:12px auto 0; white-space:pre-line; overflow-wrap:anywhere; }
 details > summary { cursor:pointer; padding:10px 0; font-weight:600; }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:60vh; overflow-y:auto; margin:0; font:15px/1.5 system-ui,sans-serif; }
 .reiter { display:flex; gap:4px; overflow-x:auto; margin:14px 0; padding:4px;
@@ -71,6 +72,7 @@ dialog p { white-space:pre-line; }
 
 @media (max-width:700px) {
   main { padding:12px; }
+  .kopfwarnung { margin:12px 12px 0; }
   header { padding:10px 12px; }
   header form, header form input { width:100%; }
   /* Tabellen als Karten: auf dem Handy kein seitliches Scrollen */

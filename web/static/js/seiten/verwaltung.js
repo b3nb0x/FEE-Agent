@@ -2,6 +2,7 @@
 import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden,
   tabelle } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
+import autosicherung from './sicherung.js';
 
 // Vorsatz der Feldnamen → Bereich
 const KI = {
@@ -185,7 +186,7 @@ const nutzer = ({ lesen }) => bereich(async neu => karte('Nutzer',
     feld('Rolle', 'role', { optionen: [['nutzer', 'nutzer'], ['admin', 'admin']] }),
     h('button', { type: 'submit' }, 'Freigeben'))));
 
-const sicherung = ({ lesen }) => karte('Sicherung und Export',
+const sicherung = ({ lesen }) => karte('Sicherung von Hand und Export',
   h('p', { class: 'leise' }, 'Die Sicherung enthält Datenbank, API-Key und alle Fälle samt Archiv. Sie liegt auf '
     + 'diesem Rechner. Kopiere sie regelmäßig auf einen externen Datenträger.'),
   h('div', { class: 'knoepfe' },
@@ -226,7 +227,8 @@ export default async function verwaltung(ctx) {
   let datenschutzNeu = async () => {};
   const teile = await Promise.all([modell(ctx), kanzlei(ctx, () => datenschutzNeu()),
     datenschutz(ctx, neu => { datenschutzNeu = neu; }), nutzer(ctx)]);
-  return h('div', {}, h('h1', {}, 'Verwaltung'), teile, sicherung(ctx), await system(ctx),
+  return h('div', {}, h('h1', {}, 'Verwaltung'), teile, await autosicherung(ctx), sicherung(ctx),
+    await system(ctx),
     h('details', { class: 'karte' }, h('summary', {}, 'Protokoll (die letzten 100 Einträge)'),
       protokolltabelle(await ctx.lesen('/api/audit'), true)));
 }

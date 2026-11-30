@@ -245,7 +245,8 @@ richtige Fassung aktiv ist.
 - Handakten: sechs Jahre ab Ende des Jahres, in dem der Auftrag endete (§ 50 BRAO).
   Dieses Datum kennt FEE-Agent nicht, er zeigt nur einen Richtwert ab der Archivierung.
   Diese und weitere Pflichten (z. B. § 147 AO, laufende Verfahren, Haftung) selbst prüfen.
-- **Nicht gelöscht werden** Kopien in Sicherungen, im beA-Posteingang, in Paperless, bei
+- **Nicht sofort gelöscht werden** Kopien in automatischen Sicherungen (siehe
+  [docs/SICHERUNG.md](docs/SICHERUNG.md)). **Gar nicht gelöscht werden** Kopien in Sicherungen von Hand, im beA-Posteingang, in Paperless, bei
   KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
   enthalten. Auf SSDs und in Dateisystem-Snapshots können Reste bleiben; dagegen hilft
   eine verschlüsselte Festplatte.
@@ -253,13 +254,26 @@ richtige Fassung aktiv ist.
 ## Sicherung und Wiederherstellung
 
 „Sicherung erstellen" (nur Admin) legt Datenbank und alle Mandate samt Archiv als
-ZIP neben die Datenbank in `sicherungen/` (`FEE_BACKUP_DIR`). Mit
+ZIP neben die Datenbank in `sicherungen/` (`FEE_BACKUP_DIR`), auch wenn die
+automatische Sicherung eingeschaltet ist. Mit
 Passwort wird sie per GnuPG (AES-256) verschlüsselt (`.zip.gpg`) und zur Kontrolle
 wieder entschlüsselt. **Das Passwort wird nicht gespeichert: Ohne Passwort ist die
 Sicherung verloren.** Ohne Passwort bleibt die ZIP unverschlüsselt. Die Sicherung
 enthält auch den API-Key und liegt auf demselben Rechner: regelmäßig extern
-kopieren. TLS-Schlüssel und Systemdienst sind nicht enthalten. Während der Sicherung
-keine Dokumente hochladen. Alte Sicherungen werden nicht automatisch gelöscht.
+kopieren. TLS-Schlüssel und Systemdienst sind nicht enthalten. Vor dem Speichern wird
+jede Sicherung vollständig entpackt und geprüft. Datenbank und Dateien sind kein
+gemeinsamer Schnappschuss: Während der Sicherung am besten nichts ändern. Nicht lesbare
+Ordner, Sonderdateien und Dateien, die sich ständig ändern, führen zu einem Fehler. Sicherungen
+von Hand löscht FEE-Agent nie. Eine entschlüsselte ZIP-Datei lässt sich mit
+`python3 -m feeagent.sicherung --pruefen DATEI.zip` erneut prüfen. Das geht nur mit
+Sicherungen ab dieser Version.
+
+**Automatische Sicherung (optional, zunächst aus):** täglich, nur verschlüsselt und nur auf
+ein NAS (`FEE_BACKUP_EXTERN`). Der private Schlüssel bleibt auf einem anderen Gerät. Anleitung,
+Aufbewahrung, Notfall und Grenzen: [docs/SICHERUNG.md](docs/SICHERUNG.md). Docker: Die
+vorbereiteten Zeilen in den Compose-Dateien sind auskommentiert. `gpg` ist im Image enthalten.
+**⚠️ Ältere Versionen kennen die Automatik nicht. Nach dem Zurückwechseln endet sie ohne
+Warnung.**
 
 Verschlüsselte Sicherung zuerst in einem privaten Ordner entschlüsseln:
 `umask 077; gpg --output sicherung.zip --decrypt fee-….zip.gpg` (Klartext danach
@@ -269,7 +283,12 @@ Wiederherstellen: FEE-Agent beenden, aktuelle Daten beiseitelegen (auch
 `feeagent.db-wal` und `feeagent.db-shm`), ZIP in einen leeren, privaten Ordner
 entpacken, `feeagent.db` an den Ort der Datenbank und den Inhalt von `mandate/`
 in das Mandatsverzeichnis kopieren, Zugriffsrechte auf den eigenen Nutzer
-beschränken und FEE-Agent starten. Das vorab mit Testdaten üben.
+beschränken und FEE-Agent starten. Das vorab mit Testdaten üben. `manifest.json` wird dafür
+nicht gebraucht. In jeder Sicherung ist die Automatik ausgeschaltet. Trotzdem bei einem Test
+`FEE_BACKUP_EXTERN` nicht setzen.
+
+**⚠️ Nach dem Wiederherstellen einer älteren Sicherung können endgültig gelöschte Fälle wieder
+da sein. Vor der Nutzung erneut löschen.**
 
 ## Tests
 
