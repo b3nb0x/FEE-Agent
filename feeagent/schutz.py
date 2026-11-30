@@ -11,6 +11,7 @@ MAX_UPLOAD = int(os.environ.get("FEE_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 
 
 UPLOAD_RAHMEN = 1024 * 1024  # Formular-Overhead zusätzlich zur Datei
+MAX_ANFRAGE = 64 * 1024  # Anmeldung und öffentliches Formular, ohne Login erreichbar
 
 
 HEADER = {
@@ -32,6 +33,11 @@ OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage")
 OFFENE_PFADE = ("/portal/", "/static/")  # static enthält nur Programmcode
 
 
+def _grenze(pfad: str) -> int:
+    grenze = MAX_UPLOAD + UPLOAD_RAHMEN
+    return min(grenze, MAX_ANFRAGE) if pfad in ("/api/anfrage", "/api/login") else grenze
+
+
 def _anfrage_fehler(request):
     """Fremde Webseiten und übergroße Anfragen früh abweisen."""
     origin = request.headers.get("origin")
@@ -39,9 +45,36 @@ def _anfrage_fehler(request):
             urlsplit(origin).netloc != request.headers.get("host"):
         return JSONResponse(status_code=403, content={"detail": "Fremde Herkunft abgelehnt"})
     laenge = request.headers.get("content-length", "0")
-    if not laenge.isdigit() or int(laenge) > MAX_UPLOAD + UPLOAD_RAHMEN:
+    if not laenge.isdigit() or int(laenge) > _grenze(request.scope["path"]):
         return JSONResponse(status_code=413, content={"detail": "Anfrage ist zu groß"})
     return None
+
+
+class Groessengrenze:
+    """Zählt die empfangenen Bytes, denn bei Chunked fehlt Content-Length.
+
+    Muss innerhalb der http-Middlewares liegen: Sie verpacken Fehler beim Lesen,
+    sodass aus 413 sonst 400 wird.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        rest = _grenze(scope["path"])
+
+        async def gezaehlt():
+            nonlocal rest
+            nachricht = await receive()
+            rest -= len(nachricht.get("body", b""))
+            if rest < 0:
+                raise HTTPException(413, "Anfrage ist zu groß")
+            return nachricht
+
+        await self.app(scope, gezaehlt, send)
 
 
 def upload_lesen(file: UploadFile) -> bytes:

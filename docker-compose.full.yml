@@ -13,6 +13,8 @@ services:
     environment:
       - FEE_MANDATE_DIR=/data/mandate
       - FEE_HOST_IP=${FEE_HOST_IP:-}
+      # Container „ollama" unten gilt als lokales Modell (keine Cloud-Warnung)
+      - FEE_LOKALE_HOSTS=ollama
     depends_on: [paperless-ngx]
 
   redis:

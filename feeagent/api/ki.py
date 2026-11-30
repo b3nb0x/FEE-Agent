@@ -19,18 +19,20 @@ class Analyse(BaseModel):
 
 @router.post("/api/mandates/{slug}/analysen", status_code=202)
 def analyse_starten(slug: str, a: Analyse, request: Request):
-    p = fall_ordner(slug)
+    fall_ordner(slug)
     if not a.frage.strip():
         raise HTTPException(400, "Bitte eine Frage eingeben")
     cfg = load_config()
     extern = netconfig.endpoint_extern(cfg["endpoint"])
     if extern and not a.extern_ok:
         raise HTTPException(409, "Cloud-Modell: Übertragung der Mandatsdaten erst bestätigen")
-    aid = analysen.starten(p, a.frage.strip(), cfg, nutzer(request))
-    if aid is None:
-        raise HTTPException(409, "In diesem Fall läuft schon eine Analyse")
-    db.audit(nutzer(request), "ki-analyse", slug,
-             ("extern: " if extern else "lokal: ") + (urlsplit(cfg["endpoint"]).hostname or ""))
+    with analysen.fall_sperre:
+        # Ordner unter der Sperre erneut prüfen: Er kann gerade archiviert worden sein
+        aid = analysen.starten(fall_ordner(slug), a.frage.strip(), cfg, nutzer(request))
+        if aid is None:
+            raise HTTPException(409, "In diesem Fall läuft schon eine Analyse")
+        db.audit(nutzer(request), "ki-analyse", slug,
+                 ("extern: " if extern else "lokal: ") + (urlsplit(cfg["endpoint"]).hostname or ""))
     return {"id": aid}
 
 
@@ -50,9 +52,10 @@ def analyse_lesen(slug: str, aid: int):
 
 @router.post("/api/mandates/{slug}/analysen/{aid}/abbrechen")
 def analyse_abbrechen(slug: str, aid: int, request: Request):
-    if not db.analyse_abbrechen(aid, slug):
-        raise HTTPException(409, "Diese Analyse läuft nicht mehr")
-    db.audit(nutzer(request), "ki-analyse-abgebrochen", slug, f"#{aid}")
+    with analysen.fall_sperre:  # sonst könnte der Protokolleintrag nach dem Löschen kommen
+        if not db.analyse_abbrechen(aid, slug):
+            raise HTTPException(409, "Diese Analyse läuft nicht mehr")
+        db.audit(nutzer(request), "ki-analyse-abgebrochen", slug, f"#{aid}")
     return {"ok": True}
 
 

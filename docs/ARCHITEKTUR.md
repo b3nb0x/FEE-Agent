@@ -29,4 +29,10 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
    zu genau einem Fall. Beim Verlassen werden ihre Anfragen abgebrochen.
 5. **Protokoll:** Änderungen an Fristen, Dokumenten, Rechten, Rechnungen und Fällen
    protokollieren, aber keine Passwörter oder Schlüssel.
-6. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+6. **KI-Endpoint:** nur über `netconfig.http_oeffnen()` aufrufen. In `run_workflow()` läuft
+   jeder Modellaufruf über `fragen()`, das direkt davor `darf_senden()` prüft.
+7. **`analysen.fall_sperre`:** halten, wenn eine Analyse startet, abgebrochen wird oder
+   Falldaten schreibt, und beim Archivieren. Nie während eines Modellaufrufs. Wer auch
+   `_nacheinander` braucht, nimmt es zuerst. Gilt nur innerhalb eines Serverprozesses.
+8. **Einstellungen:** nur über feste Listen ausgeben (`get_settings`, `EXPORT_EINSTELLUNGEN`).
+9. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.

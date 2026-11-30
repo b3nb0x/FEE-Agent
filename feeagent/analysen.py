@@ -7,8 +7,13 @@ import threading
 from pathlib import Path
 
 from . import agent, db
+from . import memory as fee_memory
 
 _nacheinander = threading.Lock()  # schont lokale Modelle
+
+# Verhindert Archivieren, während eine Analyse startet oder Falldaten schreibt.
+# Nur kurz halten, nie während eines Modellaufrufs. Reihenfolge: erst _nacheinander.
+fall_sperre = threading.Lock()
 
 
 def kontext(ordner: Path) -> str:
@@ -25,7 +30,10 @@ def kontext(ordner: Path) -> str:
 
 
 def starten(ordner: Path, frage: str, cfg: dict, nutzer: str) -> int | None:
-    """Analyse im Hintergrund starten; None, wenn im Fall schon eine läuft."""
+    """Analyse im Hintergrund starten; None, wenn im Fall schon eine läuft.
+
+    Der Aufrufer hält fall_sperre und hat darunter geprüft, dass der Ordner existiert.
+    """
     aid = db.analyse_neu(ordner.name, nutzer, frage, cfg["model"])
     if aid is not None:
         threading.Thread(target=_lauf, args=(aid, ordner, frage, cfg), daemon=True).start()
@@ -33,13 +41,27 @@ def starten(ordner: Path, frage: str, cfg: dict, nutzer: str) -> int | None:
 
 
 def _lauf(aid: int, ordner: Path, frage: str, cfg: dict) -> None:
+    def darf_senden() -> bool:
+        return db.analyse_setzen(aid, status="laeuft")  # False = nicht mehr aktiv
+
+    def fortschritt(phasen: list) -> bool:
+        with fall_sperre:
+            if not db.analyse_setzen(aid, phasen=phasen):
+                return False
+            try:
+                fee_memory.distill(ordner, phasen[-1]["name"], phasen[-1]["output"])
+            except Exception:  # noqa: BLE001 – Memory darf Workflow nie brechen
+                pass
+        return True
+
     with _nacheinander:
-        if not db.analyse_setzen(aid, status="laeuft"):
-            return  # schon vor dem Start abgebrochen
         try:
-            r = agent.run_workflow(
-                frage, kontext(ordner), cfg, mandate_dir=ordner,
-                fortschritt=lambda phasen: db.analyse_setzen(aid, phasen=phasen))
+            with fall_sperre:
+                if not darf_senden():
+                    return  # schon vor dem Start abgebrochen
+                fee_memory.all_entries(ordner)  # übernimmt eine alte memory.jsonl in die DB
+            r = agent.run_workflow(frage, kontext(ordner), cfg, mandate_dir=ordner,
+                                   fortschritt=fortschritt, darf_senden=darf_senden)
             if r.get("abgebrochen"):
                 return
             if r.get("fehler"):

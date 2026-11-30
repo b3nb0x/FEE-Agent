@@ -14,28 +14,24 @@ from . import db
 SESSIONS: dict = {}  # token -> {"user", "bis"}
 SITZUNG_S = 12 * 3600
 _lock = threading.Lock()
-_fehlversuche: dict = {}  # ip -> [anzahl, sperrzeit]
+_fehlversuche: dict = {}  # ip -> (Versuche ohne Erfolg, gesperrt bis)
 MAX_FEHL = 5
 SPERRE_S = 300
 
 
-def _rate_limit(ip: str) -> bool:
-    """False = gesperrt. 5 Fehlversuche → 5 Minuten Sperre (Brute-Force-Schutz)."""
-    eintrag = _fehlversuche.get(ip)
-    if eintrag and eintrag[1] > time.time():
-        return False
-    return True
+def _versuch_reservieren(ip: str) -> bool:
+    """False = gesperrt. 5 Fehlversuche → 5 Minuten Sperre (Brute-Force-Schutz).
 
-
-def _fehl_login(ip: str) -> None:
-    anzahl, _ = _fehlversuche.get(ip, (0, 0))
-    anzahl += 1
-    sperre_bis = time.time() + SPERRE_S if anzahl >= MAX_FEHL else 0
-    _fehlversuche[ip] = (anzahl, sperre_bis)
-
-
-def _erfolgreich(ip: str) -> None:
-    _fehlversuche.pop(ip, None)
+    Zählt schon vor der PAM-Prüfung, sonst kämen parallele Versuche durch.
+    Nur ein Erfolg setzt den Zähler zurück, ein PAM-Fehler nicht.
+    """
+    with _lock:
+        anzahl, sperre_bis = _fehlversuche.get(ip, (0, 0))
+        if sperre_bis > time.time():
+            return False
+        anzahl = 1 if sperre_bis else anzahl + 1  # nach abgelaufener Sperre neu zählen
+        _fehlversuche[ip] = (anzahl, time.time() + SPERRE_S if anzahl >= MAX_FEHL else 0)
+        return True
 
 
 def pam_check(user: str, password: str) -> bool:
@@ -49,20 +45,19 @@ def pam_check(user: str, password: str) -> bool:
 
 
 def login(user: str, password: str, client_ip: str = "?") -> dict | None:
-    users = db.load_users()
-    if not _rate_limit(client_ip):
+    if not _versuch_reservieren(client_ip):
         return None
     if not pam_check(user, password):
-        _fehl_login(client_ip)
         return None
-    _erfolgreich(client_ip)
-    if not users:  # erster Account wird Admin (Bootstrap)
-        users[user] = {"role": "admin"}
-        db.save_users(users)
-    elif user not in users:  # nur vom Admin registrierte Konten
-        return None
-    role = users[user]["role"]
-    with _lock:
+    with _lock:  # erst hier laden: remove() kann während der PAM-Prüfung gelaufen sein
+        _fehlversuche.pop(client_ip, None)
+        users = db.load_users()
+        if not users:  # erster Account wird Admin (Bootstrap)
+            users[user] = {"role": "admin"}
+            db.save_users(users)
+        elif user not in users:  # nur vom Admin registrierte Konten
+            return None
+        role = users[user]["role"]
         token = secrets.token_hex(32)
         SESSIONS[token] = {"user": user, "bis": time.time() + SITZUNG_S}
     return {"token": token, "user": user, "role": role}
@@ -111,9 +106,14 @@ def set_role(user: str, role: str) -> bool:
 
 
 def remove(user: str) -> bool:
-    users = db.load_users()
-    if user not in users:
-        return False
-    del users[user]
-    db.save_users(users)
+    with _lock:
+        users = db.load_users()
+        if user not in users:
+            return False
+        del users[user]
+        db.save_users(users)
+        # Sonst gälte ein altes Cookie wieder, wenn der Name neu freigegeben wird
+        for token, s in list(SESSIONS.items()):
+            if s["user"] == user:
+                logout(token)
     return True

@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .. import agent, db
+from .. import agent, analysen, db
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from .gemeinsam import fall_ordner, nutzer, originale, require_admin
@@ -51,17 +51,18 @@ def mandates():
 def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
     """Mandat archivieren (nach _archiv/), nicht löschen – Rechtsdaten."""
     require_admin(request)
-    p = fall_ordner(slug)
-    if db.analyse_aktiv(slug):
-        raise HTTPException(409, "In diesem Fall läuft noch eine KI-Analyse. "
-                                 "Bitte warten oder abbrechen.")
-    offen = sum(not f["erledigt"] for f in db.fristen(slug))
-    if offen and not trotzdem:
-        raise HTTPException(409, f"{offen} offene Frist(en) in diesem Fall")
-    archiv = agent.MANDATE_DIR / "_archiv"
-    archiv.mkdir(exist_ok=True)
-    ziel = archiv / f"{slug}-{int(time.time())}"
-    p.rename(ziel)
+    with analysen.fall_sperre:
+        p = fall_ordner(slug)
+        if db.analyse_aktiv(slug):
+            raise HTTPException(409, "In diesem Fall läuft noch eine KI-Analyse. "
+                                     "Bitte warten oder abbrechen.")
+        offen = sum(not f["erledigt"] for f in db.fristen(slug))
+        if offen and not trotzdem:
+            raise HTTPException(409, f"{offen} offene Frist(en) in diesem Fall")
+        archiv = agent.MANDATE_DIR / "_archiv"
+        archiv.mkdir(exist_ok=True)
+        ziel = archiv / f"{slug}-{int(time.time())}"
+        p.rename(ziel)
     db.portal_widerrufen(slug)
     db.audit(nutzer(request), "mandat-archivieren", slug, str(ziel))
     return {"ok": True, "archiv": str(ziel)}
@@ -83,10 +84,11 @@ def new_mandate(m: MandateCreate, request: Request):
 
 
 class Anfrage(BaseModel):
-    name: str
-    email: str = ""
-    telefon: str = ""
-    anliegen: str
+    # Gleiche Grenzen wie in web/static/js/anfrage.js
+    name: str = Field(max_length=100)
+    email: str = Field("", max_length=200)
+    telefon: str = Field("", max_length=50)
+    anliegen: str = Field(max_length=3000)
 
 
 _anfragen: dict = {}  # ip -> Zeitpunkte der letzten Stunde
@@ -109,7 +111,7 @@ def _anfrage_erlaubt(ip: str) -> bool:
 def mandatsanfrage(a: Anfrage, request: Request):
     """Online-Mandatsanfrage (öffentlich, aber nur aus dem LAN) – legt
     ein Mandat 'anfrage-<ts>' an und speichert das Anliegen als Notiz."""
-    if not a.name.strip() or not a.anliegen.strip() or len(a.anliegen) > 3000:
+    if not a.name.strip() or not a.anliegen.strip():
         raise HTTPException(400, "Name und Anliegen erforderlich (max. 3000 Zeichen)")
     if not _anfrage_erlaubt(request.client.host if request.client else "?"):
         raise HTTPException(429, "Zu viele Anfragen, bitte später erneut versuchen")

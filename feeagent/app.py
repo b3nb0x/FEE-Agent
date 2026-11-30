@@ -28,6 +28,7 @@ db.analysen_nach_neustart()
 app = FastAPI(title="F.E.E. Agent", version="1.0.0", docs_url=None, redoc_url=None)
 
 # Zuletzt registriert = ganz außen: Header gelten auch für Fehlerantworten
+app.add_middleware(schutz.Groessengrenze)
 app.middleware("http")(schutz.guard)
 app.middleware("http")(schutz.sicherheits_header)
 

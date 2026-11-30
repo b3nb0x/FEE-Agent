@@ -122,8 +122,8 @@ def test_email_import_mit_anhang(tmp_path):
 def test_llm_chat_content_als_liste(monkeypatch):
     """Provider liefern content teils als Blockliste statt String (Claude-kompatibel)."""
     import json as _json
-    import urllib.request
     import feeagent.agent as agent
+    import feeagent.netconfig as netconfig
 
     class FakeResp:
         def __enter__(self): return self
@@ -132,7 +132,7 @@ def test_llm_chat_content_als_liste(monkeypatch):
             return _json.dumps({"choices": [{"message": {"content": [
                 {"type": "text", "text": "ok"}]}}]}).encode()
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: FakeResp())
+    monkeypatch.setattr(netconfig, "http_oeffnen", lambda *a, **k: FakeResp())
     assert agent.llm_chat("http://x/v1", "m", "s", "u") == "ok"
 
 

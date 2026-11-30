@@ -77,7 +77,7 @@ def test_cloud_modell_braucht_bestaetigung(client, monkeypatch):
     frage = {"frage": "x"}
     for url, extern in (("https://api.mistral.ai/v1", True), ("http://8.8.8.8/v1", True),
                         ("http://localhost:1234/v1", False), ("http://10.0.0.5:80/v1", False),
-                        ("http://ollama:11434/v1", False)):
+                        ("http://ollama:11434/v1", True)):  # nur mit FEE_LOKALE_HOSTS lokal
         client.post("/api/settings", json={"endpoint": url, "model": "m"})
         assert client.get("/api/settings").json()["extern"] is extern, url
         r = client.post("/api/mandates/tf/analysen", json=frage)

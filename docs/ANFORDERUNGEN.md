@@ -12,12 +12,12 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | F1 | Fälle nach Rechtsgebiet gruppiert, mit Name, Aktenzeichen, Status, Zahlen und nächster Frist; filterbar | test_faelle, Browser |
 | F2 | Jeder Fall hat Bereiche: Übersicht, Dokumente, Fristen, KI-Analyse, Schriftverkehr, Abrechnung, Protokoll | Browser |
 | F3 | Strikte Trennung: nie Daten, Eingaben oder Antworten eines anderen Falls anzeigen oder speichern | Browser |
-| F4 | Archivieren ist umkehrbar, warnt bei offenen Fristen und ist während einer Analyse gesperrt | test_faelle, test_runde2, test_analysen |
+| F4 | Archivieren ist umkehrbar, warnt bei offenen Fristen und ist während einer Analyse gesperrt, auch bei gleichzeitigem Start | test_faelle, test_runde2, test_analysen, test_sicherheit |
 | F5 | Endgültig löschen: nur Admin, nur im Archiv, mit Grund und eingetipptem Kurznamen; Rechnungen acht Jahre geschützt | test_faelle |
 | F6 | Akte mit Versionen und Schutz vor gleichzeitigen Änderungen | test_runde2 |
 | F7 | Kontakte mit Kollisionsprüfung (Mandant/Gegner, beide Richtungen) | test_regression |
 | F8 | Vorhandene Fälle werden nie überschrieben | test_regression |
-| F9 | Mandatsanfrage über eigenes Formular, begrenzt auf 5 pro Stunde und Gerät | test_runde2, Browser |
+| F9 | Mandatsanfrage über eigenes Formular, begrenzt auf 64 KB und 5 pro Stunde und Gerät | test_runde2, test_sicherheit, Browser |
 
 ## Fristen und Termine
 | Nr. | Anforderung | Nachweis |
@@ -39,9 +39,10 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 |---|---|---|
 | K1 | Fünf Subagenten nacheinander, Fortschritt je Schritt sichtbar | test_analysen |
 | K2 | Analysen bleiben beim Fall gespeichert; nach einem Neustart gelten laufende als abgebrochen | test_analysen |
-| K3 | Cloud-Modelle nur nach ausdrücklicher Bestätigung (Server prüft); nie automatisch als Standard | test_runde2, test_gui |
+| K3 | Cloud-Modelle nur nach ausdrücklicher Bestätigung (Server prüft); nie automatisch als Standard. Lokal sind nur `localhost`, private IP-Adressen und `FEE_LOKALE_HOSTS`; keine Umleitungen, lokal kein Proxy | test_runde2, test_gui, test_sicherheit |
 | K4 | Bei Fehlern abbrechen, nicht weiterrechnen; Haftungshinweis immer vollständig | test_regression |
 | K5 | Nicht gekennzeichnete Fundstellen: einmal nachbessern, sonst deutlich warnen | test_analysen |
+| K6 | Nach einem Abbruch beginnt kein neuer Modellaufruf, und es werden keine Falldaten mehr gespeichert | test_analysen, test_sicherheit |
 
 ## Abrechnung
 | Nr. | Anforderung | Nachweis |
@@ -54,12 +55,12 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 ## Sicherheit und Betrieb
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
-| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen, 12-Stunden-Sitzung; Entzug wirkt sofort | test_api, test_regression |
+| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; Entzug wirkt sofort und löscht die Sitzungen | test_api, test_regression, test_sicherheit |
 | S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
-| S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen; nur erlaubte Netze | test_runde2, test_regression |
+| S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen für die tatsächlich empfangenen Bytes (Anmeldung und Anfrage: 64 KB); nur erlaubte Netze | test_runde2, test_regression, test_sicherheit |
 | S4 | Im Netzwerk HTTPS, unverschlüsselt nur auf diesem Rechner (wenn Zertifikat eingerichtet) | test_runde3 |
 | S5 | Portal nur mit Sachverhalt und geprüften Fristen, 30 Tage gültig, sperrbar | test_runde2 |
-| S6 | Protokoll ohne Passwörter; API-Key nur für Admins und nie im Export | test_runde2, test_regression |
+| S6 | Protokoll ohne Passwörter; API-Key nur für Admins und nie im Export; Einstellungen nur über feste Listen ausgeben | test_runde2, test_regression, test_sicherheit |
 | S7 | Sicherung auf Wunsch verschlüsselt, geprüft, vollständig wiederherstellbar | test_runde3 |
 | S8 | Datenbank nur für den Besitzer lesbar; bestehende Datenbanken werden ohne Datenverlust übernommen | test_regression, test_runde2, test_analysen |
 | S9 | Tests berühren nie echte Daten | conftest |

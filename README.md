@@ -138,8 +138,13 @@ Apache License 2.0 (siehe `LICENSE`)
   Änderungen als fremde Herkunft abgelehnt.
 - **Cloud-Modelle** erhalten Mandatsinhalte. Vorher Berufsgeheimnis (§ 203 StGB,
   § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden. Vor jeder Analyse mit einem
-  erkennbar externen Endpoint ist eine Bestätigung nötig. Ein lokaler Proxy, der
-  an die Cloud weiterleitet, wird nicht erkannt.
+  externen Endpoint ist eine Bestätigung nötig. Als lokal gelten nur `localhost` und
+  private IP-Adressen (z. B. `192.168.1.5`). Andere Namen gelten als extern, außer sie
+  stehen genau so in `FEE_LOKALE_HOSTS` (kommagetrennt, Standard leer). Dort nur Namen
+  eintragen, die sicher im eigenen Netz bleiben. `docker-compose.full.yml` trägt `ollama`
+  ein, eigene Compose-Dateien müssen das selbst tun. Umleitungen des Endpoints werden
+  abgelehnt, Proxy-Einstellungen gelten nur für externe Endpoints. Leitet ein lokaler
+  Dienst selbst an die Cloud weiter, wird das nicht erkannt.
 - **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet,
   Wochenenden und Feiertage (§ 193 BGB) verschieben bewusst nichts. Zustellung,
   Fristbeginn und Vollständigkeit immer selbst prüfen.
@@ -157,7 +162,9 @@ Apache License 2.0 (siehe `LICENSE`)
   und offene Fristen (keine Notizen, Vorfristen oder ungeprüften Auto-Fristen).
   Gilt 30 Tage und kann gesperrt werden. Ältere Links ohne Ablauf sind ungültig.
 - **Grenzen:** Uploads bis 50 MB (`FEE_MAX_UPLOAD_MB`), Mandatsanfragen
-  höchstens 5 pro Stunde und Gerät.
+  bis 64 KB und höchstens 5 pro Stunde und Gerät.
+- **Export:** enthält von den Einstellungen nur Endpoint, Modell, Stundensatz und
+  Kanzleidaten, nie Zugangsdaten.
 - **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
   Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
 

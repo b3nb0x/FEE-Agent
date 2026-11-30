@@ -31,11 +31,11 @@ class Settings(BaseModel):
 @router.get("/api/settings")
 def get_settings(request: Request):
     cfg = load_config()
-    cfg.pop("kanzlei", None)  # eigener Endpunkt, nur Admins
-    cfg["extern"] = netconfig.endpoint_extern(cfg["endpoint"])
-    if request.state.user["role"] != "admin":
-        cfg["api_key"] = ""
-    return cfg
+    # Feste Liste: künftige geheime Einstellungen dürfen hier nicht erscheinen
+    return {"endpoint": cfg["endpoint"], "model": cfg["model"],
+            "stundensatz": cfg.get("stundensatz", ""),
+            "extern": netconfig.endpoint_extern(cfg["endpoint"]),
+            "api_key": cfg["api_key"] if request.state.user["role"] == "admin" else ""}
 
 
 @router.post("/api/test")
@@ -63,7 +63,7 @@ def list_models(request: Request, s: Settings):
         headers["Authorization"] = f"Bearer {s.api_key}"
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with netconfig.http_oeffnen(req, timeout=10) as r:
             data = json.loads(r.read().decode())
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Endpoint nicht erreichbar: {e}")

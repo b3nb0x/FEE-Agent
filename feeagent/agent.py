@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import graph as fee_graph
 from . import memory as fee_memory
+from . import netconfig
 
 BASE = Path(__file__).resolve().parent.parent
 SUBAGENTS_DIR = BASE / "subagents"
@@ -86,7 +87,7 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(
         url, data=json.dumps(payload).encode(), headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with netconfig.http_oeffnen(req, timeout=timeout) as resp:
         data = json.loads(resp.read().decode())
     content = data["choices"][0]["message"]["content"]
     # manche Provider liefern content als Liste von Blöcken statt String
@@ -98,12 +99,18 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
     return content
 
 
+class Abgebrochen(Exception):
+    """Die Analyse ist nicht mehr aktiv."""
+
+
 def run_workflow(question: str, mandate_ctx: str, settings: dict,
-                 mandate_dir: Path = None, fortschritt=None) -> dict:
+                 mandate_dir: Path = None, fortschritt=None, darf_senden=None) -> dict:
     """Führt den 6-Phasen-Workflow aus. Liefert {phases: [{name, output}], final}.
 
-    fortschritt(phases) wird nach jedem Schritt aufgerufen, bevor etwas
-    gespeichert wird. Liefert es False, endet der Workflow sofort.
+    fortschritt(phases) wird nach jedem Schritt aufgerufen und speichert ihn.
+    darf_senden() wird direkt vor jedem Modellaufruf gefragt. Liefert eines
+    der beiden False, endet der Workflow sofort. Löst darf_senden() einen
+    Fehler aus, wird nichts gesendet und der Workflow meldet ihn.
 
     Nutzt Mandats-Memory (frühere Sitzungen) und den Mandats-Wissensgraph
     (aus Dokumenten extrahierte Normen/Daten/Beträge) als Kontext.
@@ -120,22 +127,28 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
             extra += "\n\n" + gs
     context = f"Mandat-Kontext:\n{mandate_ctx}{extra}\n\nNutzer-Anliegen:\n{question}"
 
+    def fragen(system: str, user: str) -> str:
+        if darf_senden and not darf_senden():
+            raise Abgebrochen
+        return llm_chat(settings["endpoint"], settings["model"], system, user,
+                        settings.get("api_key", ""))
+
     for name, instruction in PHASES:
         system = load_soul(name)
         user = f"{instruction}\n\n---\n\n{context}"
         try:
-            out = llm_chat(settings["endpoint"], settings["model"], system, user,
-                           settings.get("api_key", ""))
+            out = fragen(system, user)
             if name in ("recherche", "pruefung", "darstellung") and fundstellen_offen(out):
                 # WORKFLOW.md: bei Mängeln genau einmal nachbessern lassen
-                out = llm_chat(
-                    settings["endpoint"], settings["model"], system,
+                out = fragen(
+                    system,
                     f"{user}\n\n--- Dein Entwurf: ---\n{out}\n\nMangel: Fundstellen sind nicht "
                     "gekennzeichnet. Gib den Text vollständig neu aus und markiere jede "
-                    "Fundstelle mit '⚠️ UNVERIFIZIERT'. Erfinde nichts.",
-                    settings.get("api_key", ""))
+                    "Fundstelle mit '⚠️ UNVERIFIZIERT'. Erfinde nichts.")
                 if fundstellen_offen(out):
                     out = f"{WARNUNG}\n\n{out}"
+        except Abgebrochen:
+            return {"phases": phases, "final": "", "abgebrochen": True}
         except Exception as e:  # noqa: BLE001
             # Nie auf einer Fehlermeldung als "Ergebnis" weiterarbeiten
             return {"phases": phases, "final": "",
@@ -143,11 +156,6 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
         phases.append({"name": name, "output": out})
         if fortschritt and fortschritt(phases) is False:
             return {"phases": phases, "final": "", "abgebrochen": True}
-        if mandate_dir is not None:
-            try:
-                fee_memory.distill(mandate_dir, name, out)
-            except Exception:  # noqa: BLE001 – Memory darf Workflow nie brechen
-                pass
         context = f"{context}\n\n--- Ergebnis Subagent {name}: ---\n{out}"
 
     final = phases[-1]["output"] if phases else ""
