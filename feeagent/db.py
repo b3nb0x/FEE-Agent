@@ -99,7 +99,10 @@ def init() -> None:
     with conn() as c:
         for tab, col, ddl in (("portal", "bis", "REAL DEFAULT 0"),
                               ("fristen", "auto_key", "TEXT"),
-                              ("rechnungen", "daten", "TEXT")):
+                              ("rechnungen", "daten", "TEXT"),
+                              ("mandate_meta", "anzeigename", "TEXT DEFAULT ''"),
+                              ("mandate_meta", "rechtsgebiet", "TEXT DEFAULT ''"),
+                              ("mandate_meta", "status", "TEXT DEFAULT ''")):
             if col not in [r[1] for r in c.execute(f"PRAGMA table_info({tab})")]:
                 c.execute(f"ALTER TABLE {tab} ADD COLUMN {col} {ddl}")
     # Einmalige Migration alter JSON-Dateien (werden zu .bak)
@@ -507,24 +510,47 @@ def alle_fristen() -> list:
 
 # ------------------------------------------------------------------ Mandats-Meta
 
+META = ("aktenzeichen", "bemerkung", "anzeigename", "rechtsgebiet", "status")
+
+
+def alle_meta() -> dict:
+    init()
+    with conn() as c:
+        return {r[0]: dict(zip(META, r[1:])) for r in
+                c.execute(f"SELECT mandate, {', '.join(META)} FROM mandate_meta")}
+
+
 def meta(mandate: str) -> dict:
-    init()
-    with conn() as c:
-        row = c.execute("SELECT aktenzeichen, bemerkung FROM mandate_meta "
-                        "WHERE mandate=?", (mandate,)).fetchone()
-    return {"aktenzeichen": row[0] if row else "", "bemerkung": row[1] if row else ""}
+    return alle_meta().get(mandate, dict.fromkeys(META, ""))
 
 
-def meta_set(mandate: str, aktenzeichen: str = None, bemerkung: str = None) -> None:
+def meta_set(mandate: str, **felder) -> None:
+    """Nur übergebene Felder ändern (None = unverändert)."""
     init()
-    m = meta(mandate)
     with conn() as c:
-        c.execute("INSERT INTO mandate_meta(mandate,aktenzeichen,bemerkung) VALUES(?,?,?) "
-                  "ON CONFLICT(mandate) DO UPDATE SET "
-                  "aktenzeichen=COALESCE(excluded.aktenzeichen, mandate_meta.aktenzeichen), "
-                  "bemerkung=COALESCE(excluded.bemerkung, mandate_meta.bemerkung)",
-                  (mandate, aktenzeichen if aktenzeichen is not None else m["aktenzeichen"],
-                   bemerkung if bemerkung is not None else m["bemerkung"]))
+        c.execute("INSERT OR IGNORE INTO mandate_meta(mandate) VALUES(?)", (mandate,))
+        for feld in META:
+            if felder.get(feld) is not None:
+                c.execute(f"UPDATE mandate_meta SET {feld}=? WHERE mandate=?",
+                          (felder[feld], mandate))
+
+
+def mandat_loeschen(mandate: str, kennung: str) -> None:
+    """Alle Einträge eines Mandats endgültig löschen. Im Protokoll bleiben nur
+    Zeit, Nutzer und Aktion unter einer neutralen Kennung."""
+    init()
+    c = conn()
+    try:
+        c.execute("PRAGMA secure_delete=ON")  # gelöschte Inhalte überschreiben
+        with c:
+            for t in ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
+                      "termine", "mandate_meta", "empfaenger"):
+                c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
+            c.execute("UPDATE audit SET mandate=?, detail='' WHERE mandate=?",
+                      (kennung, mandate))
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # auch aus der WAL-Datei
+    finally:
+        c.close()
 
 
 # ------------------------------------------------------------------ Termine

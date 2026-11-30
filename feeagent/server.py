@@ -8,6 +8,8 @@ import json
 import os
 import re
 import secrets
+import shutil
+import sqlite3
 import tempfile
 import threading
 import time
@@ -169,6 +171,7 @@ class ChatRequest(BaseModel):
 class MandateCreate(BaseModel):
     slug: str
     anzeigename: str
+    rechtsgebiet: str = ""
 
 
 # ------------------------------------------------------------------ API
@@ -309,21 +312,34 @@ def set_settings(s: Settings, request: Request):
 
 @app.get("/api/mandates")
 def mandates():
-    naechste: dict = {}
+    offen: dict = {}
     for f in db.alle_fristen():  # nach Datum sortiert
         if not f["erledigt"]:
-            naechste.setdefault(f["mandate"], f["datum"])
-    return [{**m, "naechste_frist": naechste.get(m["slug"], m["naechste_frist"])}
-            for m in agent.list_mandates()]
+            offen.setdefault(f["mandate"], []).append(f["datum"])
+    meta, out = db.alle_meta(), []
+    for m in agent.list_mandates():
+        slug = m["slug"]
+        d = meta.get(slug, dict.fromkeys(db.META, ""))
+        daten = offen.get(slug, [])
+        out.append({
+            **d, "slug": slug, "anzeigename": d["anzeigename"] or slug,
+            "status": d["status"] or ("laufend" if m["status"] == "aktiv" else m["status"]),
+            "naechste_frist": daten[0] if daten else m["naechste_frist"],
+            "fristen_offen": len(daten),
+            "dokumente": len(_originale(agent.mandate_path(slug)))})
+    return out
 
 
 @app.delete("/api/mandates/{slug}")
-def delete_mandate(slug: str, request: Request):
+def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
     """Mandat archivieren (nach _archiv/), nicht löschen – Rechtsdaten."""
     require_admin(request)
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
+    offen = sum(not f["erledigt"] for f in db.fristen(slug))
+    if offen and not trotzdem:
+        raise HTTPException(409, f"{offen} offene Frist(en) in diesem Fall")
     archiv = agent.MANDATE_DIR / "_archiv"
     archiv.mkdir(exist_ok=True)
     ziel = archiv / f"{slug}-{int(time.time())}"
@@ -342,6 +358,8 @@ def new_mandate(m: MandateCreate, request: Request):
     except FileExistsError:
         raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
                                  "(auch archivierte Mandate zählen)")
+    db.meta_set(p.name, anzeigename=m.anzeigename.strip()[:100],
+                rechtsgebiet=m.rechtsgebiet.strip()[:50])
     db.audit(_user(request), "mandat-anlegen", p.name, m.anzeigename)
     return {"ok": True, "slug": p.name, "pfad": str(p)}
 
@@ -381,6 +399,7 @@ def mandatsanfrage(a: Anfrage, request: Request):
         raise HTTPException(429, "Zu viele Anfragen, bitte später erneut versuchen")
     slug = f"anfrage-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
     p = agent.create_mandate(slug, a.name.strip()[:100])
+    db.meta_set(slug, anzeigename=a.name.strip()[:100], status="neu")
     fee_memory.add(p, "notiz",
                    f"Mandatsanfrage ({a.email[:200]} / {a.telefon[:50]}): {a.anliegen.strip()}",
                    quelle="webformular")
@@ -943,6 +962,9 @@ def rvg_rechnen(r: RvgRequest):
 class Meta(BaseModel):
     aktenzeichen: str | None = None  # None = unverändert, "" = leeren
     bemerkung: str | None = None
+    anzeigename: str | None = None
+    rechtsgebiet: str | None = None
+    status: Literal["neu", "laufend", "wartend", "abgeschlossen"] | None = None
 
 
 class Termin(BaseModel):
@@ -964,9 +986,9 @@ def meta_post(slug: str, m: Meta, request: Request):
     require_admin(request)
     if not agent.mandate_path(slug).exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    db.meta_set(slug,
-                None if m.aktenzeichen is None else m.aktenzeichen.strip()[:50],
-                None if m.bemerkung is None else m.bemerkung.strip()[:500])
+    laenge = {"bemerkung": 500, "anzeigename": 100}
+    db.meta_set(slug, **{k: v.strip()[:laenge.get(k, 50)]
+                         for k, v in m.model_dump(exclude_none=True).items()})
     return db.meta(slug)
 
 
@@ -980,7 +1002,7 @@ def az_auto(slug: str, request: Request):
     g = fee_graph.build(p)
     az = g.get("nodes", {}).get("aktenzeichen", [])
     if az:
-        db.meta_set(slug, az[0])
+        db.meta_set(slug, aktenzeichen=az[0])
     return {"aktenzeichen": az}
 
 
@@ -1153,7 +1175,6 @@ def diktat_api(slug: str, file: UploadFile = File(...)):
     p = agent.mandate_path(slug)
     if not p.exists():
         raise HTTPException(404, "Mandat nicht gefunden")
-    import shutil
     import subprocess
     if not shutil.which("whisper"):
         return JSONResponse(status_code=422, content={
@@ -1304,8 +1325,58 @@ def _archiv() -> dict:
 @app.get("/api/archiv")
 def archiv_liste(request: Request):
     require_admin(request)
-    return [{"name": n, "slug": s, "datum": date.fromtimestamp(t).isoformat()}
+    meta = db.alle_meta()
+    return [{"name": n, "slug": s, "datum": date.fromtimestamp(t).isoformat(),
+             "anzeigename": meta.get(s, {}).get("anzeigename") or s,
+             # Richtwert nach § 50 BRAO, gerechnet ab der Archivierung
+             "richtwert": f"{date.fromtimestamp(t).year + 7}-01-01"}
             for n, (s, t) in sorted(_archiv().items(), key=lambda e: -e[1][1])]
+
+
+LOESCHGRUND = {"test": "Test- oder Fehlanlage",
+               "geprueft": "Aufbewahrungspflichten geprüft, keine steht entgegen"}
+
+
+class Loeschen(BaseModel):
+    bestaetigung: str  # Fallname, exakt eingetippt
+    grund: Literal["test", "geprueft"]
+
+
+@app.delete("/api/archiv/{name}")
+def archiv_loeschen(name: str, l: Loeschen, request: Request):
+    """Archivierten Fall endgültig löschen. Aktive Fälle nie direkt."""
+    require_admin(request)
+    eintraege = _archiv()
+    if name not in eintraege:
+        raise HTTPException(404, "Nicht im Archiv gefunden")
+    slug = eintraege[name][0]
+    if l.bestaetigung != slug:
+        raise HTTPException(400, "Der eingegebene Fallname stimmt nicht")
+    # DB-Einträge hängen am Namen: bei Doppelungen wären andere Fälle betroffen
+    if agent.mandate_path(slug).exists() or \
+            sum(s == slug for s, _ in eintraege.values()) > 1:
+        raise HTTPException(409, "Es gibt mehrere Fälle mit diesem Namen")
+    # § 14b UStG: acht Jahre ab Ende des Ausstellungsjahres
+    frei = max((int(r["datum"][:4]) + 9 for r in db.rechnungen(slug)), default=0)
+    if date.today().year < frei:
+        raise HTTPException(409, "Der Fall enthält Rechnungen und kann frühestens "
+                                 f"ab 01.01.{frei} gelöscht werden (§ 14b UStG)")
+    kennung = "geloescht-" + secrets.token_hex(4)
+    ordner = agent.MANDATE_DIR / "_archiv"
+    weg = ordner / f".{kennung}"
+    (ordner / name).rename(weg)
+    try:
+        db.mandat_loeschen(slug, kennung)
+    except sqlite3.Error as e:
+        weg.rename(ordner / name)
+        raise HTTPException(500, f"Nichts gelöscht, Datenbankfehler: {e}")
+    db.audit(_user(request), "mandat-geloescht", kennung, LOESCHGRUND[l.grund])
+    try:
+        shutil.rmtree(weg)
+    except OSError as e:
+        raise HTTPException(500, "Datenbankeinträge gelöscht, aber Dateien blieben übrig. "
+                                 f"Bitte von Hand löschen: {weg} ({e.strerror})")
+    return {"ok": True, "kennung": kennung}
 
 
 @app.post("/api/archiv/{name}/wiederherstellen")

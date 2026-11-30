@@ -66,8 +66,10 @@ Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (d
 
 ## Web-GUI
 
-- **Tab „Mandate":** Mandate anlegen (Ordnerkonvention `JJJJ-MM-TT_<Slug>_<Name>/` mit `eingang/`, `dokumente/`, `notizen/`, `MANDAT.md`, `fristen.md`), Liste mit Status und nächster Frist
-- **Tab „Fallbearbeitung":** Mandat wählen → Dokumente hochladen (automatische OCR-Aufnahme) → Anliegen eingeben → der Master-Workflow läuft mit Live-Status je Subagent → Ergebnis
+- **Tab „Fälle":** Fälle nach Rechtsgebiet gruppiert, mit Name, Aktenzeichen, Status,
+  Anzahl der Dokumente und offenen Fristen sowie der nächsten Frist. Filter, Anlegen, Archiv.
+- **Tab „Fallbearbeitung":** Bereiche Übersicht, Dokumente, Fristen, KI-Analyse,
+  Schriftverkehr, Abrechnung und Protokoll. Fall wählen → Dokumente hochladen (automatische OCR-Aufnahme) → Anliegen eingeben → der Master-Workflow läuft mit Live-Status je Subagent → Ergebnis
 - **Tab „Einstellungen":** LLM-Endpoint, Modell, API-Key
 
 ## Mandate-Speicherort
@@ -148,6 +150,24 @@ Apache License 2.0 (siehe `LICENSE`)
   höchstens 5 pro Stunde und Gerät.
 - **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
   Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
+
+## Fälle archivieren und löschen
+
+1. **Archivieren** (Admin): umkehrbar. Bei offenen Fristen wird gewarnt; sie bleiben
+   in der Wiedervorlage.
+2. **Endgültig löschen** (Admin, nur im Archiv): Grund wählen und Kurznamen eintippen.
+   Löscht Ordner und Datenbankeinträge **unwiderruflich**. Im Protokoll bleiben nur
+   Zeit, Nutzer, Aktion und Löschgrund unter einer neutralen Kennung.
+
+- Fälle mit Rechnungen sind acht Jahre ab Ende des Ausstellungsjahres gesperrt
+  (§ 14b UStG).
+- Handakten: sechs Jahre ab Ende des Jahres, in dem der Auftrag endete (§ 50 BRAO).
+  Dieses Datum kennt FEE-Agent nicht, er zeigt nur einen Richtwert ab der Archivierung.
+  Diese und weitere Pflichten (z. B. § 147 AO, laufende Verfahren, Haftung) selbst prüfen.
+- **Nicht gelöscht werden** Kopien in Sicherungen, im beA-Posteingang, in Paperless, bei
+  KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
+  enthalten. Auf SSDs und in Dateisystem-Snapshots können Reste bleiben; dagegen hilft
+  eine verschlüsselte Festplatte.
 
 ## Sicherung und Wiederherstellung
 

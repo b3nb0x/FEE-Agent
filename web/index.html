@@ -68,9 +68,13 @@
   .warnung.hidden { display:none; }
   #sprung { position:sticky; top:0; z-index:5; display:flex; gap:6px; overflow-x:auto;
             padding:8px 0; margin-bottom:10px; background:var(--bg); }
-  #sprung a { color:var(--text); background:var(--panel); border:1px solid var(--border);
-              border-radius:20px; padding:6px 12px; font-size:12px; text-decoration:none;
-              white-space:nowrap; }
+  #sprung button { color:var(--text); background:var(--panel); border:1px solid var(--border);
+              border-radius:20px; padding:8px 14px; font-size:13px; white-space:nowrap;
+              cursor:pointer; }
+  #sprung button[aria-pressed=true] { border-color:var(--gold); color:var(--gold); }
+  details.gruppe { margin-top:10px; }
+  details.gruppe > summary { cursor:pointer; padding:8px 0; font-weight:600; }
+  .btn.gefahr { background:var(--red); }
   #tab-arbeit .panel { scroll-margin-top:56px; overflow-x:auto; }
   #toasts { position:fixed; right:16px; bottom:16px; z-index:30; max-width:min(380px,90vw); }
   .toast { background:var(--panel); border:1px solid #3fb950; border-radius:8px;
@@ -104,7 +108,7 @@
     <div id="such-erg" style="position:absolute;top:56px;right:20px;background:var(--panel);
          border:1px solid var(--border);border-radius:10px;max-width:420px;max-height:50vh;
          overflow-y:auto;display:none;z-index:20;padding:8px;font-size:12px"></div>
-    <button id="nav-mandate" class="active" onclick="showTab('mandate')">Mandate</button>
+    <button id="nav-mandate" class="active" onclick="showTab('mandate')">Fälle</button>
     <button id="nav-arbeit" onclick="showTab('arbeit')">Fallbearbeitung</button>
     <button id="nav-benutzer" class="hidden" onclick="showTab('benutzer')">Benutzer</button>
     <button id="nav-einst" class="nur-admin" onclick="showTab('einst')">Einstellungen</button>
@@ -137,6 +141,26 @@
     <div class="row">
       <button class="btn" type="submit">Sichern</button>
       <button class="btn ghost" type="button" onclick="sicherungSchliessen()">Abbrechen</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="loesch-dialog">
+  <form onsubmit="event.preventDefault(); endgueltigLoeschen()">
+    <h2>Fall endgültig löschen</h2>
+    <div class="warnung">Löscht alle Dokumente, Fristen, Notizen, Kontakte, Termine und Zeiten
+      dieses Falls. <b>Das lässt sich nicht rückgängig machen.</b> Kopien in Sicherungen, im
+      beA-Posteingang und in Paperless bleiben bestehen.</div>
+    <div class="hint" id="lo-info"></div>
+    <label class="hint">Grund <select id="lo-grund" required>
+      <option value="">— bitte wählen —</option>
+      <option value="test">Test- oder Fehlanlage (kein echtes Mandat)</option>
+      <option value="geprueft">Aufbewahrungspflichten geprüft, keine steht entgegen</option>
+    </select></label>
+    <label class="hint">Zur Bestätigung den Kurznamen „<b id="lo-slug"></b>" eintippen
+      <input id="lo-name" autocomplete="off" required></label>
+    <div class="row" style="margin-top:12px">
+      <button class="btn gefahr" type="submit">Endgültig löschen</button>
+      <button class="btn ghost" type="button" onclick="$('loesch-dialog').close()">Abbrechen</button>
     </div>
   </form>
 </dialog>
@@ -174,13 +198,29 @@
   <!-- MANDATE -->
   <section id="tab-mandate">
     <div class="panel">
-      <h2>Neues Mandat anlegen</h2>
+      <h2>Fälle</h2>
       <div class="row">
-        <div><input id="m-slug" placeholder="Slug, z. B. nebenkosten-mustermann"></div>
-        <div><input id="m-name" placeholder="Anzeigename, z. B. Herr Mustermann"></div>
+        <div><input id="m-filter" placeholder="Fälle filtern: Name, Aktenzeichen, Rechtsgebiet"
+             oninput="zeigeFaelle()"></div>
+        <div><select id="m-status" aria-label="Status" onchange="zeigeFaelle()">
+          <option value="">Alle Status</option><option value="neu">Neu</option>
+          <option value="laufend">Laufend</option><option value="wartend">Wartend</option>
+          <option value="abgeschlossen">Abgeschlossen</option></select></div>
+      </div>
+      <div id="m-list"></div>
+    </div>
+    <div class="panel">
+      <h2>Neuen Fall anlegen</h2>
+      <datalist id="rechtsgebiete"><option>Arbeitsrecht<option>Erbrecht<option>Familienrecht
+        <option>Mietrecht<option>Sozialrecht<option>Strafrecht<option>Verkehrsrecht
+        <option>Vertragsrecht<option>Verwaltungsrecht</datalist>
+      <div class="row">
+        <div><input id="m-name" maxlength="100" placeholder="Name, z. B. Mustermann ./. Vermieter"></div>
+        <div><input id="m-gebiet" maxlength="50" list="rechtsgebiete" placeholder="Rechtsgebiet"></div>
+        <div><input id="m-slug" maxlength="100" placeholder="Kurzname, z. B. nebenkosten-mustermann"></div>
         <div style="flex:0"><button class="btn" onclick="createMandate()">Anlegen</button></div>
       </div>
-      <div class="hint">Ordner: JJJJ-MM-TT_&lt;Slug&gt;_&lt;Name&gt; mit eingang/, dokumente/, notizen/</div>
+      <div class="hint">Der Kurzname ist der Ordnername und bleibt fest. Alles andere ist später änderbar.</div>
       <div id="m-msg"></div>
       <div class="hint" style="margin-top:8px">
         <button class="btn small nur-admin" onclick="sicherungOeffnen()">🛟 Sicherung erstellen</button>
@@ -214,11 +254,6 @@
       <table><thead><tr><th>Datum</th><th>Mandat</th><th>Frist</th><th></th></tr></thead>
       <tbody id="w-list"></tbody></table>
     </div>
-    <div class="panel">
-      <h2>Mandate</h2>
-      <table><thead><tr><th>Mandat</th><th>Status</th><th>Nächste Frist</th><th></th></tr></thead>
-      <tbody id="m-list"></tbody></table>
-    </div>
     <div class="panel nur-admin">
       <h2>Archiv</h2>
       <table><tbody id="archiv-list"></tbody></table>
@@ -227,18 +262,34 @@
 
   <!-- FALLBEARBEITUNG -->
   <section id="tab-arbeit" class="hidden">
-    <div id="sprung" role="navigation" aria-label="Bereiche"></div>
-    <div id="kein-mandat" class="warnung hidden">Bitte zuerst unter „Mandate" ein Mandat anlegen.</div>
+    <div id="kein-mandat" class="warnung hidden">Bitte zuerst unter „Fälle" einen Fall anlegen.</div>
     <div class="panel">
-      <h2>Fallbearbeitung</h2>
+      <h2>Fall</h2>
       <div class="row">
-        <div><label class="hint">Mandat</label>
+        <div><label class="hint" for="a-mandate">Geöffneter Fall</label>
           <select id="a-mandate" onchange="loadMandateDetail()"></select></div>
-        <div><label class="hint">Aktenzeichen</label>
-          <input id="a-az" placeholder="z. B. 123 C 456/26" oninput="saveMeta()"></div>
-        <div style="flex:0;align-self:flex-end">
-          <button class="btn ghost" onclick="azAuto()">AZ automatisch erkennen</button></div>
+        <div><label class="hint">Status</label>
+          <select id="a-fallstatus" onchange="saveMeta('status', this.value)">
+            <option value="neu">Neu</option><option value="laufend">Laufend</option>
+            <option value="wartend">Wartend</option>
+            <option value="abgeschlossen">Abgeschlossen</option></select></div>
       </div>
+      <div class="row">
+        <div><label class="hint">Name</label>
+          <input id="a-name" maxlength="100" oninput="saveMeta('anzeigename', this.value)"></div>
+        <div><label class="hint">Rechtsgebiet</label>
+          <input id="a-gebiet" maxlength="50" list="rechtsgebiete"
+                 oninput="saveMeta('rechtsgebiet', this.value)"></div>
+        <div><label class="hint">Aktenzeichen</label>
+          <input id="a-az" maxlength="50" placeholder="z. B. 123 C 456/26"
+                 oninput="saveMeta('aktenzeichen', this.value)"></div>
+        <div class="nur-admin" style="flex:0;align-self:flex-end">
+          <button class="btn ghost" onclick="azAuto()">AZ erkennen</button></div>
+      </div>
+    </div>
+    <div id="sprung" role="group" aria-label="Bereiche des Falls"></div>
+    <div class="panel" data-bereich="Dokumente">
+      <h2>Dokument hinzufügen</h2>
       <div class="row">
         <div><label class="hint">Dokument hochladen (PDF/Word/Excel/Bild → OCR)
           <input type="file" id="a-file" onchange="uploadDoc()"></label></div>
@@ -247,12 +298,12 @@
       </div>
       <div id="a-docinfo" class="hint"></div>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Dokumente">
       <h2>Dokumente</h2>
       <table><tbody id="dok-list"></tbody></table>
       <pre id="dok-text" class="hint" style="white-space:pre-wrap;max-height:50vh;overflow:auto"></pre>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Übersicht">
       <h2>Akte</h2>
       <textarea id="akte" rows="10" aria-label="Akte" oninput="akteGeaendert()"></textarea>
       <div class="hint">Wird von der KI-Analyse gelesen (Anfang, 8.000 Zeichen). ⚠️ Der Abschnitt
@@ -260,7 +311,7 @@
       <div style="margin-top:8px"><button class="btn small" onclick="akteSpeichern()">Akte speichern</button>
         <span id="akte-msg" class="hint"></span></div>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="KI-Analyse">
       <h2>KI-Analyse</h2>
       <div id="cloud-warnung" class="warnung hidden">⚠️ Cloud-Modell eingestellt: Eine Analyse
         überträgt Mandatsinhalte an den Anbieter. Vorher Verschwiegenheitspflicht und
@@ -273,7 +324,7 @@
       <div class="hint" id="a-status"></div>
       <div class="chatlog" id="a-log"></div>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Schriftverkehr">
       <h2>Schriftsatz-Vorlagen</h2>
       <div class="row">
         <div style="flex:0"><select id="v-list" onchange="zeigeVorlage()"></select></div>
@@ -283,7 +334,7 @@
       </div>
       <textarea id="v-text" rows="5" style="width:100%" placeholder="Vorlagentext, z. B. Mahnung: Sehr geehrte Damen und Herren, …"></textarea>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Schriftverkehr">
       <h2>beA (Anwaltspostfach)</h2>
       <div class="hint">Postausgang: Entwurf liegt in postausgang/bea-outbox/ –
         der offizielle beA-Client signiert &amp; sendet. Posteingang: ~/bea-inbox/ importieren.</div>
@@ -296,7 +347,7 @@
       <div id="bea-msg" class="hint"></div>
       <table><tbody id="bea-list"></tbody></table>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Abrechnung">
       <h2>Zeiterfassung</h2>
       <div class="row">
         <div style="flex:0"><input id="z-datum" type="date"></div>
@@ -311,7 +362,7 @@
         <span id="z-summe" class="hint"></span>
       </div>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Abrechnung">
       <h2>Rechnungen</h2>
       <div class="nur-admin">
         <div id="empfaenger-felder"></div>
@@ -330,7 +381,7 @@
       <table><thead><tr><th>Nummer</th><th>Datum</th><th>Zeit</th><th>Netto</th><th>Status</th><th></th></tr></thead><tbody id="r-list"></tbody></table>
       <pre id="r-detail" class="hint" style="white-space:pre-wrap"></pre>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Protokoll">
       <h2>Diktat &amp; Protokoll</h2>
       <div class="row">
         <div><label class="hint">Audio-Diktat (wav/mp3 → Text per whisper)</label>
@@ -340,7 +391,7 @@
       <h2 style="margin-top:14px">Änderungsprotokoll</h2>
       <table><tbody id="audit-list"></tbody></table>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Übersicht">
       <h2>Kontakte</h2>
       <div class="row">
         <div style="flex:0"><select id="k-rolle">
@@ -353,7 +404,7 @@
       </div>
       <table><tbody id="k-list"></tbody></table>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Fristen">
       <h2>Fristen &amp; Wiedervorlage</h2>
       <div class="row">
         <div style="flex:0"><input id="f-datum" type="date"></div>
@@ -367,7 +418,7 @@
         Erledigte anzeigen</label>
       <table><tbody id="f-list"></tbody></table>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="Übersicht">
       <h2>Notizen &amp; Telefonate</h2>
       <div class="row">
         <div style="flex:0"><select id="n-typ"><option value="telefonat">📞 Telefonat</option>
@@ -379,7 +430,7 @@
       </div>
       <table><tbody id="n-list"></tbody></table>
     </div>
-    <div class="panel">
+    <div class="panel" data-bereich="KI-Analyse">
       <h2>Mandats-Memory</h2>
       <pre id="a-memory" style="white-space:pre-wrap;font-size:13px;color:var(--dim)"></pre>
     </div>
@@ -627,16 +678,37 @@ async function exportDaten(){
   $('m-msg').innerHTML = '<span class="ok">Export erstellt (Download) — Mandatsordner: '+esc(d.mandatsverzeichnis)+'</span>';
 }
 
+let FAELLE = [];
+const ZU = {};  // eingeklappte Gruppen bleiben beim Filtern eingeklappt
 async function loadMandates(){
-  const ms = await api('/api/mandates');
-  $('m-list').innerHTML = ms.length ? ms.map(m =>
-    `<tr><td>${esc(m.slug)}</td><td>${esc(m.status)}</td>
+  FAELLE = await api('/api/mandates');
+  zeigeFaelle();
+}
+
+function zeigeFaelle(){
+  const q = $('m-filter').value.trim().toLowerCase(), st = $('m-status').value;
+  const passend = FAELLE.filter(m => (!st || m.status === st) &&
+    [m.slug, m.anzeigename, m.aktenzeichen, m.rechtsgebiet].join(' ').toLowerCase().includes(q));
+  const gruppen = {};
+  passend.forEach(m => (gruppen[m.rechtsgebiet || 'Ohne Rechtsgebiet'] ??= []).push(m));
+  $('m-list').innerHTML = Object.keys(gruppen).sort((x,y)=>x.localeCompare(y,'de')).map(g =>
+    `<details class="gruppe" data-g="${esc(g)}" ${ZU[g]?'':'open'} ontoggle="ZU[this.dataset.g]=!this.open">
+     <summary>📁 ${esc(g)} (${gruppen[g].length})</summary>
+     <table><thead><tr><th>Fall</th><th>Status</th><th>Inhalt</th><th>Nächste Frist</th><th></th></tr></thead>
+     <tbody>${gruppen[g].map(fallZeile).join('')}</tbody></table></details>`).join('')
+    || `<div class="hint">${FAELLE.length ? 'Kein passender Fall' : 'Noch keine Fälle'}</div>`;
+}
+
+function fallZeile(m){
+  return `<tr><td><b>${esc(m.anzeigename)}</b><br>
+       <span class="hint">${esc(m.slug)}${m.aktenzeichen ? ' · Az. '+esc(m.aktenzeichen) : ''}</span></td>
+     <td>${esc(m.status)}</td>
+     <td class="hint">${m.dokumente} Dok. · ${m.fristen_offen} Fristen</td>
      <td class="${m.naechste_frist?'frist':''}">${m.naechste_frist?`${datumDe(m.naechste_frist)} <span class="hint">${rest(m.naechste_frist)}</span>`:'–'}</td>
-     <td><button class="btn small ghost" onclick="openArbeit('${m.slug}')">Öffnen</button>
-         ${ME.role==='admin'?`<button class="btn small ghost" onclick="deleteMandate('${m.slug}')">Archivieren</button>
-         <button class="btn small ghost" onclick="portalLink('${m.slug}')">Portal-Link</button>
-         <button class="btn small ghost" onclick="portalSperren('${m.slug}')">Portal sperren</button>`:''}</td></tr>`
-  ).join('') : '<tr><td colspan="4" class="hint">Noch keine Mandate</td></tr>';
+     <td><button class="btn small" onclick="openArbeit('${m.slug}')">Öffnen</button>
+         ${ME.role==='admin'?`<button class="btn small ghost" onclick="portalLink('${m.slug}')">Portal-Link</button>
+         <button class="btn small ghost" onclick="portalSperren('${m.slug}')">Portal sperren</button>
+         <button class="btn small ghost" onclick="deleteMandate('${m.slug}')">Archivieren</button>`:''}</td></tr>`;
 }
 
 async function portalSperren(slug){
@@ -645,13 +717,39 @@ async function portalSperren(slug){
   toast(r.ok ? 'Portal-Link gesperrt' : r.detail, !r.ok);
 }
 
+let ARCHIV = [], LOESCH = null;
+function loeschDialog(name){
+  LOESCH = ARCHIV.find(a=>a.name===name); if(!LOESCH) return;
+  $('lo-slug').textContent = LOESCH.slug;
+  $('lo-info').textContent = `Handakten: 6 Jahre ab Ende des Jahres, in dem der Auftrag endete `
+    + `(§ 50 BRAO). Richtwert ab der Archivierung: ${datumDe(LOESCH.richtwert)}. Rechnungen: 8 Jahre, `
+    + `solange ist das Löschen gesperrt. Andere Pflichten selbst prüfen.`;
+  $('lo-name').value = $('lo-grund').value = '';
+  $('loesch-dialog').showModal();
+}
+
+async function endgueltigLoeschen(){
+  const {name, slug} = LOESCH;
+  const r = await jsonPost(`/api/archiv/${encodeURIComponent(name)}`,
+    {bestaetigung:$('lo-name').value, grund:$('lo-grund').value}, 'DELETE');
+  if(!r.ok){ toast(r.detail||'Fehler', true); return; }
+  delete AKTEN[slug]; delete LOGS[slug];  // auch im Browser nichts behalten
+  if(GEWAEHLT === slug) mandatGewechselt(null);
+  $('loesch-dialog').close();
+  toast(`Fall gelöscht. Kennung im Protokoll: ${r.kennung}`);
+  loadArchiv(); loadMandates(); loadWiedervorlage(); loadTodo(); loadTermine();
+}
+
 async function loadArchiv(){
   if(ME.role !== 'admin') return;
-  const as = await api('/api/archiv');
+  const as = ARCHIV = await api('/api/archiv');
   $('archiv-list').innerHTML = as.length ? as.map(a =>
-    `<tr><td>${esc(a.slug)}</td><td class="hint">archiviert am ${datumDe(a.datum)}</td>
+    `<tr><td><b>${esc(a.anzeigename)}</b><br><span class="hint">${esc(a.slug)}</span></td>
+     <td class="hint">archiviert am ${datumDe(a.datum)}</td>
      <td><button class="btn small ghost" data-name="${esc(a.name)}"
-       onclick="wiederherstellen(this.dataset.name)">Wiederherstellen</button></td></tr>`
+       onclick="wiederherstellen(this.dataset.name)">Wiederherstellen</button>
+     <button class="btn small gefahr" data-name="${esc(a.name)}"
+       onclick="loeschDialog(this.dataset.name)">Endgültig löschen</button></td></tr>`
   ).join('') : '<tr><td class="hint">Archiv ist leer</td></tr>';
 }
 
@@ -693,18 +791,23 @@ async function portalLink(slug){
 }
 
 async function deleteMandate(slug){
-  if(!confirm(`Mandat "${slug}" archivieren? (liegt danach in _archiv/)`)) return;
-  const r = await api('/api/mandates/'+slug, {method:'DELETE'});
-  $('m-msg').innerHTML = r.ok ? `<span class="ok">Archiviert: ${r.archiv}</span>`
-    : `<span class="err">Fehler: ${r.detail||'?'}</span>`;
+  if(!confirm(`Fall "${slug}" ins Archiv verschieben? Er lässt sich von dort wiederherstellen.`)) return;
+  let r = await api('/api/mandates/'+slug, {method:'DELETE'});
+  if(!r.ok && /offene Frist/.test(r.detail||'')){
+    if(!confirm(`⚠️ ${r.detail}. Sie bleiben in der Wiedervorlage. Trotzdem archivieren?`)) return;
+    r = await api(`/api/mandates/${slug}?trotzdem=true`, {method:'DELETE'});
+  }
+  toast(r.ok ? `"${slug}" archiviert` : r.detail, !r.ok);
   loadMandates(); loadArchiv();
 }
 
 async function createMandate(){
   if(!$('m-slug').value.trim()){ toast('Bitte einen Kurznamen eingeben', true); return; }
   const r = await api('/api/mandates', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({slug:$('m-slug').value, anzeigename:$('m-name').value})});
-  $('m-msg').innerHTML = r.ok ? '<span class="ok">Angelegt: '+r.slug+'</span>'
+    body: JSON.stringify({slug:$('m-slug').value, anzeigename:$('m-name').value,
+      rechtsgebiet:$('m-gebiet').value})});
+  if(r.ok) $('m-slug').value = $('m-name').value = $('m-gebiet').value = '';
+  $('m-msg').innerHTML = r.ok ? '<span class="ok">Angelegt: '+esc(r.slug)+'</span>'
     : '<span class="err">Fehler: '+esc(r.detail||JSON.stringify(r))+'</span>';
   loadMandates();
 }
@@ -713,27 +816,32 @@ async function createMandate(){
 async function loadMandateSelect(slug){
   const wahl = slug || $('a-mandate').value;
   const ms = await api('/api/mandates');
-  $('a-mandate').innerHTML = ms.map(m=>`<option>${esc(m.slug)}</option>`).join('');
+  if(slug && !ms.some(m=>m.slug===slug)){  // nie stattdessen einen anderen Fall öffnen
+    toast(`Der Fall "${slug}" ist archiviert. Bitte zuerst wiederherstellen.`, true);
+    showTab('mandate'); return;
+  }
+  $('a-mandate').innerHTML = ms.map(m=>`<option value="${esc(m.slug)}">${
+    esc(m.anzeigename===m.slug ? m.slug : `${m.anzeigename} (${m.slug})`)}</option>`).join('');
   if(ms.some(m=>m.slug===wahl)) $('a-mandate').value = wahl;
   loadMandateDetail();
 }
 
-let metaTimer;
-function saveMeta(){
-  clearTimeout(metaTimer);
-  // Mandat und Wert sofort merken: beim Speichern kann schon ein anderes gewählt sein
-  const s=$('a-mandate').value, az=$('a-az').value; if(!s) return;
-  metaTimer = setTimeout(async ()=>{
-    await api(`/api/mandates/${s}/meta`, {method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({aktenzeichen:az})});
+const META_TIMER = {};
+function saveMeta(feld, wert){
+  // Fall und Wert sofort merken: beim Speichern kann schon ein anderer gewählt sein
+  const s = $('a-mandate').value; if(!s) return;
+  const k = s + '/' + feld;
+  clearTimeout(META_TIMER[k]);
+  META_TIMER[k] = setTimeout(async ()=>{
+    const r = await jsonPost(`/api/mandates/${s}/meta`, {[feld]: wert});
+    if(r.detail) toast(r.detail, true);
   }, 400);
 }
 async function azAuto(){
   const s=$('a-mandate').value; if(!s) return;
   const r = await api(`/api/mandates/${s}/meta/az-auto`, {method:'POST'});
   if(r.aktenzeichen && r.aktenzeichen.length){
-    $('a-az').value = r.aktenzeichen[0]; saveMeta();
+    if(s === $('a-mandate').value) $('a-az').value = r.aktenzeichen[0];
     $('a-status').textContent = 'Aktenzeichen erkannt: ' + r.aktenzeichen.join(', ');
   } else $('a-status').textContent = 'Kein Aktenzeichen in den Dokumenten gefunden';
 }
@@ -758,7 +866,7 @@ function mandatGewechselt(s){
   ['f-list','k-list','n-list','z-list','r-list','bea-list','audit-list','dok-list','dok-text',
    'r-detail','a-memory','a-docinfo','bea-msg','d-msg','a-status','z-summe','akte-msg']
     .forEach(id=>$(id).textContent = '');
-  ['a-question','a-az','f-text','n-text','z-text','z-min','k-name','k-kontakt','bea-titel',
+  ['a-question','a-az','a-name','a-gebiet','f-text','n-text','z-text','z-min','k-name','k-kontakt','bea-titel',
    'bea-empf','a-file','d-file','akte'].forEach(id=>$(id).value = '');
   felderSetzen('em-', EMPF_FELDER, {});
   if($('frist-dialog').open) $('frist-dialog').close();
@@ -774,6 +882,9 @@ async function loadMandateDetail(){
   const meta = await api(`/api/mandates/${s}/meta`);
   if(s !== $('a-mandate').value) return;  // inzwischen gewechselt
   $('a-az').value = meta.aktenzeichen || '';
+  $('a-name').value = meta.anzeigename || '';
+  $('a-gebiet').value = meta.rechtsgebiet || '';
+  $('a-fallstatus').value = meta.status || 'laufend';
   $('a-memory').textContent = d.mandat_md + '\n\n--- Fristen ---\n' + d.fristen_md;
   loadNotes(); loadFristen(); loadKontakte(); loadZeiten(); loadRechnungen(); loadVorlagen(); loadBea(); loadAudit();
 }
@@ -904,7 +1015,7 @@ async function vorlageEinfuegen(){
   const v = $('v-text').value;
   if(!v) return;
   $('a-question').value = `Arbeite folgenden Schriftsatz-Entwurf juristisch aus:\n\n${v}`;
-  showTab('arbeit');
+  zeigeBereich('KI-Analyse');
 }
 
 async function vorlageNeu(){
@@ -1181,6 +1292,7 @@ async function uploadDoc(){
   if (j.ok && $('a-auto').checked && s === $('a-mandate').value) {
     $('a-question').value = `Analysiere das soeben hochgeladene Dokument "${f.name}" `
       + 'vollständig nach dem 6-Phasen-Workflow.';
+    zeigeBereich('KI-Analyse');
     runWorkflow();
   }
 }
@@ -1377,13 +1489,16 @@ document.addEventListener('keydown', e=>{
 });
 document.querySelectorAll('input[placeholder]:not([aria-label]),textarea[placeholder]')
   .forEach(el=>el.setAttribute('aria-label', el.placeholder));
-document.querySelectorAll('#tab-arbeit .panel').forEach((p,i)=>{
-  const h = p.querySelector('h2'); if(!h) return;
-  p.id = 'bereich-'+i;
-  const a = document.createElement('a');
-  a.href = '#'+p.id; a.textContent = h.textContent;
-  $('sprung').appendChild(a);
-});
+function zeigeBereich(name){
+  document.querySelectorAll('#tab-arbeit [data-bereich]').forEach(p =>
+    p.classList.toggle('hidden', p.dataset.bereich !== name));
+  document.querySelectorAll('#sprung button').forEach(b =>
+    b.setAttribute('aria-pressed', b.textContent === name));
+}
+$('sprung').innerHTML = ['Übersicht','Dokumente','Fristen','KI-Analyse','Schriftverkehr',
+  'Abrechnung','Protokoll'].map(b =>
+  `<button type="button" onclick="zeigeBereich(this.textContent)">${b}</button>`).join('');
+zeigeBereich('Übersicht');
 
 felderBauen('kanzlei-felder', 'kz-', KANZLEI_FELDER);
 felderBauen('empfaenger-felder', 'em-', EMPF_FELDER);

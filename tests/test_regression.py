@@ -264,7 +264,8 @@ def test_aktenzeichen_kann_geleert_werden(client):
     _mandat(client)
     client.post("/api/mandates/tf/meta", json={"aktenzeichen": "1 C 1/26", "bemerkung": "B"})
     client.post("/api/mandates/tf/meta", json={"aktenzeichen": ""})
-    assert client.get("/api/mandates/tf/meta").json() == {"aktenzeichen": "", "bemerkung": "B"}
+    meta = client.get("/api/mandates/tf/meta").json()
+    assert (meta["aktenzeichen"], meta["bemerkung"]) == ("", "B")
 
 
 # ---------------------------------------------------------------- Rechnungen
