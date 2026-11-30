@@ -35,7 +35,8 @@ Dann im Browser öffnen: **http://localhost:8765**
 
 `run.sh` legt beim ersten Start eine virtuelle Python-Umgebung an und installiert FastAPI/uvicorn.
 
-**Modell einbinden** (Seite „Verwaltung"):
+**Modell einbinden** (Seite „Verwaltung"). Lokale Modelle und Cloud-Modelle haben getrennte
+Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freigeben):
 
 | Szenario | Endpoint | Modell |
 |---|---|---|
@@ -137,8 +138,8 @@ Apache License 2.0 (siehe `LICENSE`)
   muss den ursprünglichen `Host`-Header (mit Port) weitergeben, sonst werden
   Änderungen als fremde Herkunft abgelehnt.
 - **Cloud-Modelle** erhalten Mandatsinhalte. Vorher Berufsgeheimnis (§ 203 StGB,
-  § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden. Vor jeder Analyse mit einem
-  externen Endpoint ist eine Bestätigung nötig. Als lokal gelten nur `localhost` und
+  § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden. Sie sind nur mit einer
+  Freigabe des Falls nutzbar, dazu kommt eine Bestätigung vor jeder Analyse. Als lokal gelten nur `localhost` und
   private IP-Adressen (z. B. `192.168.1.5`). Andere Namen gelten als extern, außer sie
   stehen genau so in `FEE_LOKALE_HOSTS` (kommagetrennt, Standard leer). Dort nur Namen
   eintragen, die sicher im eigenen Netz bleiben. `docker-compose.full.yml` trägt `ollama`
@@ -163,10 +164,53 @@ Apache License 2.0 (siehe `LICENSE`)
   Gilt 30 Tage und kann gesperrt werden. Ältere Links ohne Ablauf sind ungültig.
 - **Grenzen:** Uploads bis 50 MB (`FEE_MAX_UPLOAD_MB`), Mandatsanfragen
   bis 64 KB und höchstens 5 pro Stunde und Gerät.
-- **Export:** enthält von den Einstellungen nur Endpoint, Modell, Stundensatz und
-  Kanzleidaten, nie Zugangsdaten.
+- **Export:** enthält von den Einstellungen nur Endpoints, Modelle, Stundensatz und
+  Kanzleidaten, nie Zugangsdaten. Die Freigaben sind samt Fundstelle enthalten.
 - **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
   Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
+
+## Cloud-KI je Fall freigeben
+
+Ohne Freigabe nutzt ein Fall nur das lokale Modell. Ist keins eingerichtet, gibt es dort
+keine KI-Analyse. FEE-Agent weicht nie von selbst auf die Cloud aus.
+
+1. **Ziele einrichten** (Admin, „Verwaltung"): „Lokales Modell" erlaubt nur `localhost`,
+   private IP-Adressen und `FEE_LOKALE_HOSTS`, aber keine Modelle mit der Endung `:cloud` oder
+   `-cloud`. „Cloud-Modell" verlangt `https://`, außer bei einem bekannten lokalen Dienst,
+   der an die Cloud weiterleitet. Leitet ein Dienst unbemerkt weiter, erkennt FEE-Agent das
+   nicht. Alles unter „Cloud-Modell" braucht eine Freigabe.
+2. **Rechtlich klären:** § 203 StGB, § 43e BRAO, DSGVO und Anbietervertrag.
+3. **Freigeben** (Admin, Fall → KI-Analyse): Text bestätigen und die Fundstelle der Klärung
+   angeben. **FEE-Agent speichert nur diese Bestätigung und prüft nicht, ob die Nutzung
+   zulässig ist.** Sie gilt nur für diesen Fall und genau diese Adresse und dieses Modell.
+   Keine Freigabe entsteht automatisch.
+
+- **Widerruf:** bricht wartende und laufende Cloud-Analysen des Falls ab und verwirft spätere
+  Antworten. Eine schon gesendete Anfrage lässt sich nicht zurückholen.
+- **Neue Cloud-Adresse oder neues Modell:** widerruft alle Freigaben, auch wenn danach
+  wieder das alte Ziel eingetragen wird. Ein neuer API-Key widerruft nichts, beendet aber
+  laufende Analysen mit diesem Ziel, denn der alte Key wird nicht weiter benutzt.
+- **API-Keys:** Ist ein Key für einen anderen Anbieter gespeichert, lehnt FEE-Agent ihn ab,
+  auch bei „Verbindung testen" und „Modelle laden".
+- **Archivieren und Wiederherstellen** widerrufen die Freigabe. In **neuen Sicherungen** sind
+  alle Freigaben widerrufen, nach dem Wiederherstellen müssen sie also neu erteilt werden.
+
+**Nach dem Update** ist kein Fall freigegeben. Eine bisherige externe Adresse, auch ein
+lokaler Endpoint mit einem `:cloud`- oder `-cloud`-Modell, gehört samt Modell und Key zum
+Cloud-Modell. Das lokale Modell ist dann leer. Bis zum ersten Speichern ändert sich an den
+gespeicherten Einstellungen nichts. Offene Seiten neu laden: Alte Fenster können die
+KI-Einstellungen nicht mehr speichern.
+
+**⚠️ Zurück zu einer älteren Version:** Ältere Versionen beachten keine Freigaben.
+- Wurden die KI-Einstellungen in der neuen Version **noch nie gespeichert**, nutzt die alte
+  Version die bisherige Cloud-Adresse weiter, nur mit der Bestätigung vor der Analyse. Wurden
+  sie **gespeichert**, sieht sie nur das lokale Modell.
+- **Vorher alle laufenden Analysen abbrechen.** Dann unter „Cloud-Modell" die Adresse
+  löschen und speichern. Das widerruft alle Freigaben, und die alte Version kann das
+  Cloud-Ziel nicht mehr nutzen. Danach FEE-Agent beenden.
+- Ältere Versionen widerrufen Freigaben beim Archivieren nicht und löschen sie beim
+  endgültigen Löschen nicht mit. Ohne den Schritt oben könnte ein dort gelöschter und mit
+  gleichem Namen neu angelegter Fall später als freigegeben gelten.
 
 ## Datenschutzhinweis für Online-Anfragen
 

@@ -93,12 +93,18 @@ def register(user: str, role: str) -> bool:
     return True
 
 
+class LetzterAdmin(Exception):
+    """Ohne diesen Nutzer gäbe es keinen Admin mehr."""
+
+
 def letzter_admin(user: str) -> bool:
     return [n for n, u in db.load_users().items() if u["role"] == "admin"] == [user]
 
 
 def set_role(user: str, role: str) -> bool:
     with _lock:
+        if role != "admin" and letzter_admin(user):
+            raise LetzterAdmin
         users = db.load_users()
         if user not in users or role not in ("admin", "nutzer"):
             return False
@@ -109,6 +115,8 @@ def set_role(user: str, role: str) -> bool:
 
 def remove(user: str) -> bool:
     with _lock:
+        if letzter_admin(user):
+            raise LetzterAdmin
         users = db.load_users()
         if user not in users:
             return False

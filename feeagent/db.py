@@ -17,7 +17,7 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import schema
+from . import freigabe, schema
 
 DB_PATH = Path(os.environ.get(
     "FEE_DB_PATH", Path.home() / ".config" / "fee-agent" / "feeagent.db"))
@@ -444,7 +444,7 @@ def meta_set(mandate: str, **felder) -> None:
 
 # Alle Tabellen mit Falldaten (Protokoll wird gesondert anonymisiert)
 FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
-                 "termine", "mandate_meta", "empfaenger", "analysen")
+                 "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben")
 
 
 def mandat_loeschen(mandate: str, kennung: str) -> None:
@@ -536,9 +536,13 @@ def add_frist_mit_vorfrist(mandate: str, datum: str, text: str,
 def audit(user: str, aktion: str, mandate: str = "", detail: str = "") -> None:
     """Änderung protokollieren (revisionssicher)."""
     with conn() as c:
-        c.execute("INSERT INTO audit(zeit,user,mandate,aktion,detail) VALUES(?,?,?,?,?)",
-                  (time.strftime("%Y-%m-%d %H:%M:%S"), user[:50], mandate[:100],
-                   aktion[:100], detail[:500]))
+        _audit(c, user, aktion, mandate, detail)
+
+
+def _audit(c, user: str, aktion: str, mandate: str = "", detail: str = "") -> None:
+    c.execute("INSERT INTO audit(zeit,user,mandate,aktion,detail) VALUES(?,?,?,?,?)",
+              (time.strftime("%Y-%m-%d %H:%M:%S"), user[:50], mandate[:100],
+               aktion[:100], detail[:500]))
 
 
 def audit_liste(mandate: str = "", limit: int = 100) -> list:
@@ -643,17 +647,50 @@ _AKTIV = "status IN ('wartet','laeuft')"
 _ANALYSE = ("id", "erstellt", "nutzer", "frage", "modell", "status")
 
 
-def analyse_neu(mandate: str, nutzer: str, frage: str, modell: str) -> int | None:
-    """Neue Analyse vormerken; None, wenn im Fall schon eine aktiv ist."""
+def analyse_neu(mandate: str, nutzer: str, frage: str, art: str = "lokal",
+                bestaetigt: int | None = None) -> tuple | None:
+    """Ziel und Freigabe prüfen und die Analyse im selben Schritt vormerken.
+
+    bestaetigt ist die Freigabe, deren Ziel der Nutzer beim Start gesehen hat.
+
+    Liefert (ID, festes Ziel) oder None, wenn im Fall schon eine Analyse aktiv ist.
+    Löst freigabe.Gesperrt aus, wenn das Ziel nicht genutzt werden darf.
+    """
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")
         if c.execute(f"SELECT 1 FROM analysen WHERE mandate=? AND {_AKTIV}",
                      (mandate,)).fetchone():
             return None
-        return c.execute(
-            "INSERT INTO analysen(mandate,erstellt,nutzer,frage,modell,status) "
-            "VALUES(?,?,?,?,?,'wartet')",
-            (mandate, time.strftime("%Y-%m-%d %H:%M"), nutzer, frage, modell)).lastrowid
+        ziel = _ki_ziele(c)[art]
+        fid = _ki_pruefen(c, mandate, ziel)
+        if fid is not None and fid != bestaetigt:
+            raise freigabe.Gesperrt("Die Cloud-Freigabe wurde inzwischen geändert. Es wurde "
+                                    "nichts gesendet. Bitte das Ziel neu bestätigen.")
+        aid = c.execute(
+            "INSERT INTO analysen(mandate,erstellt,nutzer,frage,modell,status,freigabe_id) "
+            "VALUES(?,?,?,?,?,'wartet',?)",
+            (mandate, time.strftime("%Y-%m-%d %H:%M"), nutzer, frage, ziel["model"],
+             fid)).lastrowid
+    return aid, ziel
+
+
+def analyse_darf_senden(aid: int, ziel: dict) -> bool:
+    """Direkt vor jedem Modellaufruf; markiert die Analyse als laufend.
+
+    False = nicht mehr aktiv. freigabe.Gesperrt = Einstellungen oder Freigabe
+    passen nicht mehr zu dem beim Start festgelegten Ziel.
+    """
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        r = c.execute(f"SELECT mandate, freigabe_id FROM analysen WHERE id=? AND {_AKTIV}",
+                      (aid,)).fetchone()
+        if not r:
+            return False
+        # Genau die Freigabe vom Start: Eine neue belebt keinen alten Lauf
+        if _ki_pruefen(c, r[0], ziel) != r[1]:
+            raise freigabe.Gesperrt("Die Cloud-Freigabe vom Start gilt nicht mehr.")
+        c.execute("UPDATE analysen SET status='laeuft' WHERE id=?", (aid,))
+    return True
 
 
 def analyse_setzen(aid: int, **felder) -> bool:
@@ -701,3 +738,127 @@ def analyse(aid: int, mandate: str) -> dict | None:
     out = dict(zip(felder, r))
     out["phasen"] = json.loads(out["phasen"])
     return out
+
+
+# ------------------------------------------------------------------ KI-Ziele und Freigaben
+
+_FREIGABE = ("id", "mandate", "endpoint", "host", "modell", "text", "nachweis", "erteilt_von",
+             "erteilt_am", "widerrufen_von", "widerrufen_am", "grund")
+
+
+def _ki_ziele(c) -> dict:
+    return freigabe.ziele(dict(c.execute("SELECT key, value FROM settings")))
+
+
+def ki_ziele() -> dict:
+    with conn() as c:
+        return _ki_ziele(c)
+
+
+def _ki_pruefen(c, mandate: str, ziel: dict) -> int | None:
+    """ID der passenden aktiven Freigabe, bei lokalem Ziel None; sonst Gesperrt.
+
+    Auch ein neuer API-Key beendet den Lauf: Der alte kann gesperrt sein oder zu
+    einem anderen Vertrag gehören.
+    """
+    if _ki_ziele(c)[ziel["art"]] != ziel:
+        raise freigabe.Gesperrt("Die KI-Einstellungen wurden inzwischen geändert. "
+                                "Bitte die Analyse neu starten.")
+    if grund := freigabe.fehler(ziel):
+        raise freigabe.Gesperrt(grund)
+    if ziel["art"] == "lokal":
+        return None
+    r = c.execute("SELECT id FROM ki_freigaben WHERE mandate=? AND endpoint=? AND modell=? "
+                  "AND widerrufen_am=''", (mandate, ziel["endpoint"], ziel["model"])).fetchone()
+    if not r:
+        raise freigabe.Gesperrt("Für diesen Fall gibt es keine gültige Cloud-Freigabe. "
+                                "Ein Admin kann sie im Bereich KI-Analyse erteilen.")
+    return r[0]
+
+
+def ki_freigaben(mandate: str) -> list:
+    """Alle Freigaben des Falls, auch widerrufene, neueste zuerst."""
+    with conn() as c:
+        return [dict(zip(_FREIGABE, r)) for r in c.execute(
+            f"SELECT {', '.join(_FREIGABE)} FROM ki_freigaben WHERE mandate=? ORDER BY id DESC",
+            (mandate,))]
+
+
+def ki_freigeben(mandate: str, endpoint: str, modell: str, nachweis: str, nutzer: str) -> int:
+    """Cloud-Nutzung für diesen Fall und genau das angezeigte Ziel freigeben."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        ziel = _ki_ziele(c)["cloud"]
+        if grund := freigabe.fehler(ziel):
+            raise freigabe.Gesperrt(grund)
+        if (endpoint, modell) != (ziel["endpoint"], ziel["model"]):
+            raise freigabe.Gesperrt("Das Cloud-Ziel wurde inzwischen geändert. "
+                                    "Bitte die neuen Angaben prüfen.")
+        if c.execute("SELECT 1 FROM ki_freigaben WHERE mandate=? AND endpoint=? AND modell=? "
+                     "AND widerrufen_am=''", (mandate, endpoint, modell)).fetchone():
+            raise freigabe.Gesperrt("Dieser Fall ist schon freigegeben.")
+        # Eine ältere Version kann das Ziel geändert haben, ohne die Freigabe zu widerrufen
+        _ki_widerrufen(c, nutzer, "Durch neue Freigabe ersetzt", "mandate=?", mandate)
+        host = freigabe.host(ziel)
+        fid = c.execute(
+            "INSERT INTO ki_freigaben(mandate,endpoint,host,modell,text,nachweis,erteilt_von,"
+            "erteilt_am) VALUES(?,?,?,?,?,?,?,?)",
+            (mandate, endpoint, host, modell, freigabe.text(ziel), nachweis, nutzer,
+             time.strftime("%Y-%m-%d %H:%M:%S"))).lastrowid
+        _audit(c, nutzer, "ki-freigabe-erteilt", mandate, f"#{fid}: {host}, {modell}")
+    return fid
+
+
+def _ki_widerrufen(c, nutzer: str, grund: str, wo: str, *werte) -> int:
+    """Aktive Freigaben widerrufen und ihre Analysen abbrechen; liefert die Anzahl."""
+    rows = c.execute("SELECT id, mandate, host, modell FROM ki_freigaben "
+                     f"WHERE widerrufen_am='' AND {wo}", werte).fetchall()
+    for fid, mandate, host, modell in rows:
+        c.execute("UPDATE ki_freigaben SET widerrufen_von=?, widerrufen_am=?, grund=? WHERE id=?",
+                  (nutzer, time.strftime("%Y-%m-%d %H:%M:%S"), grund, fid))
+        c.execute("UPDATE analysen SET status='abgebrochen', fehler='Cloud-Freigabe widerrufen' "
+                  f"WHERE freigabe_id=? AND {_AKTIV}", (fid,))
+        _audit(c, nutzer, "ki-freigabe-widerrufen", mandate,
+               f"#{fid}: {host}, {modell} ({grund})")
+    return len(rows)
+
+
+def ki_widerrufen(mandate: str, nutzer: str, grund: str) -> int:
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        return _ki_widerrufen(c, nutzer, grund, "mandate=?", mandate)
+
+
+def ki_freigaben_entfernen(mandate: str) -> None:
+    """Für neu angelegte Fälle: Eine ältere Version löscht diese Tabelle nicht mit."""
+    with conn() as c:
+        c.execute("DELETE FROM ki_freigaben WHERE mandate=?", (mandate,))
+
+
+def ki_einstellungen_speichern(werte: dict, nutzer: str) -> int:
+    """Alle Einstellungen gemeinsam speichern. Ein neues Cloud-Ziel widerruft die
+    betroffenen Freigaben im selben Schritt; liefert deren Anzahl."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        alt = _ki_ziele(c)
+        neu = freigabe.ziele(werte)
+        for ziel, anderes in ((neu["lokal"], neu["cloud"]), (neu["cloud"], neu["lokal"])):
+            if grund := (ziel["endpoint"] and freigabe.fehler(ziel)) or \
+                    freigabe.schluessel_fehler(ziel, [*alt.values()]) or \
+                    freigabe.schluessel_fehler(ziel, [anderes]):
+                raise freigabe.Gesperrt(grund)
+        c.executemany("INSERT INTO settings(key,value) VALUES(?,?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                      {**werte, **{f: neu["lokal"][f] for f in freigabe.FELDER},
+                       **{"cloud_" + f: neu["cloud"][f] for f in freigabe.FELDER}}.items())
+        paar = neu["cloud"]["endpoint"], neu["cloud"]["model"]
+        # Bei jedem Wechsel alle: Sonst gälte nach A → B → A die alte Freigabe wieder
+        if paar != (alt["cloud"]["endpoint"], alt["cloud"]["model"]):
+            anzahl = _ki_widerrufen(c, nutzer, "Cloud-Ziel geändert", "1")
+        else:
+            anzahl = _ki_widerrufen(c, nutzer, "Cloud-Ziel geändert",
+                                    "(endpoint<>? OR modell<>?)", *paar)
+        _audit(c, nutzer, "einstellungen", "",
+               f"lokal: {freigabe.host(neu['lokal']) or '–'}, "
+               f"cloud: {freigabe.host(neu['cloud']) or '–'}")
+    return anzahl

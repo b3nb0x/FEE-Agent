@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from conftest import stammdaten
+from conftest import KI, stammdaten
 
 
 def _mandat(client, slug="tf"):
@@ -36,8 +36,7 @@ def test_zeiten_abrechnen_rechnung(client):
     # 0 Minuten abgelehnt
     assert client.post("/api/mandates/tf/zeiten",
                        json={"datum": "2026-11-19", "minuten": 0, "text": "x"}).status_code == 400
-    client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "",
-                                       "api_key": "", "stundensatz": "120"})
+    client.post("/api/settings", json={**KI, "stundensatz": "120"})
     # ohne Abrechnung keine Rechnung
     assert client.post("/api/mandates/tf/rechnungen").status_code == 400
     client.post("/api/mandates/tf/zeiten/abrechnen")
@@ -193,7 +192,7 @@ def test_zahlstatus(client):
     _mandat(client)
     client.post("/api/mandates/tf/zeiten", json={"datum": "2026-11-19", "minuten": 60, "text": "t"})
     client.post("/api/mandates/tf/zeiten/abrechnen")
-    client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "", "api_key": "", "stundensatz": "100"})
+    client.post("/api/settings", json={**KI, "stundensatz": "100"})
     rid = client.post("/api/mandates/tf/rechnungen").json()["id"]
     assert client.get(f"/api/mandates/tf/rechnungen/{rid}").json()["zahlstatus"] == "offen"
     r = client.post(f"/api/mandates/tf/rechnungen/{rid}/zahlung?status=bezahlt")
@@ -272,7 +271,7 @@ def test_audit_anfrage_xrechnung(client, test_env):
     client.post("/api/mandates/tf/kontakte", json={"rolle": "mandant", "name": "Mandant X"})
     client.post("/api/mandates/tf/zeiten", json={"datum": "2026-11-19", "minuten": 60, "text": "t"})
     client.post("/api/mandates/tf/zeiten/abrechnen")
-    client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "", "api_key": "", "stundensatz": "100"})
+    client.post("/api/settings", json={**KI, "stundensatz": "100"})
     rid = client.post("/api/mandates/tf/rechnungen").json()["id"]
     x = client.get(f"/api/mandates/tf/rechnungen/{rid}/xrechnung")
     assert x.status_code == 200 and "xrechnung_3.0" in x.text

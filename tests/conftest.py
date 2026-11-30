@@ -54,6 +54,11 @@ def hinweis_freigeben(text="Erfundener Datenschutzhinweis"):
     return fid
 
 
+# Vollständige KI-Einstellungen: ein lokales Ziel, kein Cloud-Ziel
+KI = {"endpoint": "http://localhost:8080/v1", "model": "m", "api_key": "",
+      "cloud_endpoint": "", "cloud_model": "", "cloud_api_key": "", "stundensatz": ""}
+
+
 KANZLEI = {"name": "Kanzlei Müller & Söhne", "strasse": "Testweg 1", "plz": "12345",
            "ort": "Musterstadt", "ansprechpartner": "Erika Muster",
            "telefon": "+49 30 1234567", "email": "kanzlei@example.com",

@@ -53,6 +53,11 @@ def erstellen(mandate_dir: Path, passwort: str = "") -> dict:
         kopie, fertig = Path(td) / "feeagent.db", Path(td) / "fertig.zip"
         with closing(db.conn()) as quelle, closing(sqlite3.connect(kopie)) as c:
             quelle.backup(c)  # konsistent, auch bei laufendem Betrieb
+            # Nur in der Kopie: Wiederherstellen darf keine Cloud-Freigabe zurückbringen
+            with c:
+                c.execute("UPDATE ki_freigaben SET widerrufen_von='System', widerrufen_am=?, "
+                          "grund='Sicherungskopie' WHERE widerrufen_am=''",
+                          (time.strftime("%Y-%m-%d %H:%M:%S"),))
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise RuntimeError("Datenbank ist beschädigt – keine Sicherung erstellt")
         with zipfile.ZipFile(fertig, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:

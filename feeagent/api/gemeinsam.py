@@ -5,13 +5,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from .. import agent, db, netconfig
-
-DEFAULT_CONFIG = {
-    "endpoint": "http://localhost:8080/v1",
-    "model": "local-model",
-    "api_key": "",
-}
+from .. import agent, db
 
 
 def require_admin(request) -> dict:
@@ -29,11 +23,6 @@ def datum_ok(s: str) -> bool:
         return False
 
 
-def endpoint_pruefen(url: str) -> None:
-    if not netconfig.endpoint_gueltig(url):
-        raise HTTPException(400, "Endpoint muss mit http:// oder https:// beginnen")
-
-
 def stundensatz_lesen(wert) -> float:
     """Stundensatz lesen (auch "120,50"); 0 = nicht gesetzt."""
     try:
@@ -46,11 +35,7 @@ def stundensatz_lesen(wert) -> float:
 
 
 def load_config() -> dict:
-    return db.get_settings(DEFAULT_CONFIG)
-
-
-def save_config(cfg: dict) -> None:
-    db.set_settings(cfg)
+    return db.get_settings({})
 
 
 def nutzer(request) -> str:

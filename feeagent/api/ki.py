@@ -1,20 +1,22 @@
-"""KI-Analyse, Wissensgraph und Gedächtnis."""
-from urllib.parse import urlsplit
+"""KI-Analyse, Cloud-Freigabe, Wissensgraph und Gedächtnis."""
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
-from .. import analysen, db, headroom, netconfig
+from .. import analysen, db, freigabe, headroom
 from .. import graph as fee_graph
 from .. import memory as fee_memory
-from .gemeinsam import fall_ordner, load_config, nutzer
+from .gemeinsam import fall_ordner, nutzer, require_admin
 
 router = APIRouter()
 
 
 class Analyse(BaseModel):
     frage: str = Field(max_length=20_000)
-    extern_ok: bool = False  # Nutzer hat Übertragung an Cloud-Modell bestätigt
+    ziel: Literal["lokal", "cloud"] = "lokal"
+    extern_ok: bool = False  # Nutzer hat die Übertragung für diese Analyse bestätigt,
+    freigabe_id: int | None = None  # und zwar an das Ziel dieser Freigabe
 
 
 @router.post("/api/mandates/{slug}/analysen", status_code=202)
@@ -22,18 +24,68 @@ def analyse_starten(slug: str, a: Analyse, request: Request):
     fall_ordner(slug)
     if not a.frage.strip():
         raise HTTPException(400, "Bitte eine Frage eingeben")
-    cfg = load_config()
-    extern = netconfig.endpoint_extern(cfg["endpoint"])
-    if extern and not a.extern_ok:
+    if a.ziel == "cloud" and not a.extern_ok:
         raise HTTPException(409, "Cloud-Modell: Übertragung der Mandatsdaten erst bestätigen")
     with analysen.fall_sperre:
         # Ordner unter der Sperre erneut prüfen: Er kann gerade archiviert worden sein
-        aid = analysen.starten(fall_ordner(slug), a.frage.strip(), cfg, nutzer(request))
-        if aid is None:
+        ordner = fall_ordner(slug)
+        try:
+            neu = analysen.starten(ordner, a.frage.strip(), a.ziel, nutzer(request),
+                                    a.freigabe_id)
+        except freigabe.Gesperrt as e:
+            raise HTTPException(409, str(e))
+        if neu is None:
             raise HTTPException(409, "In diesem Fall läuft schon eine Analyse")
-        db.audit(nutzer(request), "ki-analyse", slug,
-                 ("extern: " if extern else "lokal: ") + (urlsplit(cfg["endpoint"]).hostname or ""))
+        aid, ziel = neu
+        db.audit(nutzer(request), "ki-analyse", slug, f"{a.ziel}: {freigabe.host(ziel)}")
     return {"id": aid}
+
+
+@router.get("/api/mandates/{slug}/ki-freigabe")
+def freigabe_lesen(slug: str, request: Request):
+    """Welche KI-Ziele in diesem Fall nutzbar sind. Nachweis und Verlauf nur für Admins."""
+    fall_ordner(slug)
+    ziele, alle = db.ki_ziele(), db.ki_freigaben(slug)
+    cloud = ziele["cloud"]
+    aktiv = next((f for f in alle if not f["widerrufen_am"] and not freigabe.fehler(cloud)
+                  and (f["endpoint"], f["modell"]) == (cloud["endpoint"], cloud["model"])), None)
+    out = {"aktiv": bool(aktiv), "id": aktiv["id"] if aktiv else None, "host": aktiv["host"] if aktiv else "",
+           "modell": aktiv["modell"] if aktiv else "", "text": aktiv["text"] if aktiv else "",
+           "ziele": {art: {"host": freigabe.host(z), "modell": z["model"],
+                           "grund": freigabe.fehler(z)} for art, z in ziele.items()}}
+    if request.state.user["role"] == "admin":
+        out |= {"endpoint": cloud["endpoint"],
+                "entwurf": freigabe.text(cloud), "verlauf": alle}
+    return out
+
+
+class Freigabe(BaseModel):
+    endpoint: str = Field(max_length=500)  # wie angezeigt
+    modell: str = Field(max_length=200)
+    bestaetigt: Literal[True]
+    nachweis: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10,
+                                               max_length=500)]
+
+
+@router.post("/api/mandates/{slug}/ki-freigabe")
+def freigabe_erteilen(slug: str, f: Freigabe, request: Request):
+    require_admin(request)
+    with analysen.fall_sperre:
+        fall_ordner(slug)
+        try:
+            return {"id": db.ki_freigeben(slug, f.endpoint, f.modell, f.nachweis, nutzer(request))}
+        except freigabe.Gesperrt as e:
+            raise HTTPException(409, str(e))
+
+
+@router.delete("/api/mandates/{slug}/ki-freigabe")
+def freigabe_widerrufen(slug: str, request: Request):
+    require_admin(request)
+    with analysen.fall_sperre:
+        fall_ordner(slug)
+        if not db.ki_widerrufen(slug, nutzer(request), "Von einem Admin widerrufen"):
+            raise HTTPException(409, "Für diesen Fall gibt es keine aktive Freigabe")
+    return {"ok": True}
 
 
 @router.get("/api/mandates/{slug}/analysen")

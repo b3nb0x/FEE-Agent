@@ -42,9 +42,13 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 |---|---|---|
 | K1 | Fünf Subagenten nacheinander, Fortschritt je Schritt sichtbar | test_analysen |
 | K2 | Analysen bleiben beim Fall gespeichert; nach einem Neustart gelten laufende als abgebrochen | test_analysen |
-| K3 | Cloud-Modelle nur nach ausdrücklicher Bestätigung (Server prüft); nie automatisch als Standard. Lokal sind nur `localhost`, private IP-Adressen und `FEE_LOKALE_HOSTS`; keine Umleitungen, lokal kein Proxy | test_runde2, test_gui, test_sicherheit |
+| K3 | Cloud-Modelle nur mit Freigabe des Falls (K7) und Bestätigung je Analyse für genau die angezeigte Freigabe (Server prüft beides); Standard ist lokal, nie automatisch Cloud. Lokal sind nur `localhost`, private IP-Adressen und `FEE_LOKALE_HOSTS`; keine Umleitungen, lokal kein Proxy | test_runde2, test_gui, test_sicherheit, test_freigabe |
 | K4 | Bei Fehlern abbrechen, nicht weiterrechnen; Haftungshinweis immer vollständig | test_regression |
 | K5 | Nicht gekennzeichnete Fundstellen: einmal nachbessern, sonst deutlich warnen | test_analysen |
+| K7 | Nur ein Admin gibt Cloud-KI je Fall frei, mit Bestätigung und Fundstelle, genau für Adresse und Modell. Keine Freigabe entsteht automatisch. FEE-Agent speichert nur die Bestätigung und prüft die Zulässigkeit nicht | test_freigabe |
+| K8 | Getrennte Ziele lokal und cloud, nie ein Ausweichen; kein API-Key geht an einen anderen Anbieter | test_freigabe |
+| K9 | Vor jedem Modellaufruf neu prüfen: Analyse aktiv, Ziel samt API-Key unverändert, lokal noch lokal oder genau die Freigabe vom Start gültig; bei Fehlern nichts senden | test_freigabe |
+| K10 | Widerruf, neues Cloud-Ziel (auch A → B → A), Archivieren und Wiederherstellen beenden die Freigabe. Widerruf und neues Ziel brechen auch Cloud-Analysen ab. In Sicherungen sind alle Freigaben widerrufen | test_freigabe |
 | K6 | Nach einem Abbruch beginnt kein neuer Modellaufruf, und es werden keine Falldaten mehr gespeichert | test_analysen, test_sicherheit |
 
 ## Abrechnung
@@ -59,7 +63,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
 | S0 | Alle Nutzer sehen alle Fälle. Nur Admins löschen Zeiten, geben sie frei und lesen das Protokoll (auch je Fall) | test_datenschutz, test_runde2 |
-| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; Entzug wirkt sofort und löscht die Sitzungen | test_api, test_regression, test_sicherheit |
+| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; der letzte Admin bleibt immer erhalten; Entzug wirkt sofort und löscht die Sitzungen | test_api, test_regression, test_sicherheit, test_freigabe |
 | S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
 | S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen für die tatsächlich empfangenen Bytes (Anmeldung und Anfrage: 64 KB); nur erlaubte Netze | test_runde2, test_regression, test_sicherheit |
 | S4 | Im Netzwerk HTTPS, unverschlüsselt nur auf diesem Rechner (wenn Zertifikat eingerichtet) | test_runde3 |

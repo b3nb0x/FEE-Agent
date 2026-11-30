@@ -5,6 +5,7 @@ import zipfile
 from datetime import date
 
 import pytest
+from conftest import KI
 from fastapi.testclient import TestClient
 
 
@@ -66,8 +67,10 @@ def test_mandatsanfragen_begrenzt(test_env):
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://x/v1", "http://", "quatsch"])
 def test_endpoint_nur_http(client, url):
-    s = {"endpoint": url, "model": "m"}
-    for pfad in ("/api/settings", "/api/models", "/api/test"):
+    for pfad, s in (("/api/settings", {**KI, "endpoint": url}),
+                    ("/api/settings", {**KI, "cloud_endpoint": url, "cloud_model": "m"}),
+                    *((p, {"slot": slot, "endpoint": url, "model": "m"})
+                      for p in ("/api/models", "/api/test") for slot in ("lokal", "cloud"))):
         assert client.post(pfad, json=s).status_code == 400
 
 
@@ -80,13 +83,26 @@ def test_cloud_modell_braucht_bestaetigung(client, monkeypatch):
     for url, extern in (("https://api.mistral.ai/v1", True), ("http://8.8.8.8/v1", True),
                         ("http://localhost:1234/v1", False), ("http://10.0.0.5:80/v1", False),
                         ("http://ollama:11434/v1", True)):  # nur mit FEE_LOKALE_HOSTS lokal
-        client.post("/api/settings", json={"endpoint": url, "model": "m"})
-        assert client.get("/api/settings").json()["extern"] is extern, url
+        # Alte Einstellungen mit nur einem Ziel: extern landet nie im lokalen Ziel
+        db.set_settings({"endpoint": url, "model": "m"})
+        s = client.get("/api/settings").json()
+        assert (s["endpoint"], s["cloud_endpoint"]) == (("", url) if extern else (url, "")), url
         r = client.post("/api/mandates/tf/analysen", json=frage)
         assert r.status_code == (409 if extern else 202), url
         while db.analyse_aktiv("tf"):
             time.sleep(0.01)
-    client.post("/api/settings", json={"endpoint": "https://api.mistral.ai/v1", "model": "m"})
+    cloud = {"endpoint": "https://api.mistral.ai/v1", "modell": "m"}
+    client.post("/api/settings", json={**KI, "cloud_endpoint": cloud["endpoint"],
+                                       "cloud_model": "m"})
+    frage["ziel"] = "cloud"
+    # Bestätigung ohne Freigabe reicht nicht, Freigabe ohne Bestätigung auch nicht
+    assert client.post("/api/mandates/tf/analysen",
+                       json={**frage, "extern_ok": True}).status_code == 409
+    r = client.post("/api/mandates/tf/ki-freigabe", json={
+        **cloud, "bestaetigt": True, "nachweis": "Vermerk vom 1.1."})
+    assert r.status_code == 200
+    frage["freigabe_id"] = r.json()["id"]
+    assert client.post("/api/mandates/tf/analysen", json=frage).status_code == 409
     assert client.post("/api/mandates/tf/analysen",
                        json={**frage, "extern_ok": True}).status_code == 202
     while db.analyse_aktiv("tf"):

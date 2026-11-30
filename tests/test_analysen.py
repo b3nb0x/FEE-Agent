@@ -91,7 +91,7 @@ def test_fehler_wird_gespeichert(client, monkeypatch):
 def test_neustart_markiert_laufende_als_abgebrochen(client):
     import feeagent.db as db
     _fall(client)
-    aid = db.analyse_neu("tf", "b3n", "x", "m")
+    aid, _ = db.analyse_neu("tf", "b3n", "x")
     db.analysen_nach_neustart()
     assert client.get(f"{URL}/{aid}").json()["status"] == "abgebrochen"
 
@@ -100,7 +100,7 @@ def test_analyse_nur_im_eigenen_fall(client):
     import feeagent.db as db
     _fall(client)
     client.post("/api/mandates", json={"slug": "b", "anzeigename": "B"})
-    aid = db.analyse_neu("tf", "b3n", "geheim", "m")
+    aid, _ = db.analyse_neu("tf", "b3n", "geheim")
     assert client.get(f"/api/mandates/b/analysen/{aid}").status_code == 404
     assert client.post(f"/api/mandates/b/analysen/{aid}/abbrechen").status_code == 409
     assert client.get("/api/mandates/b/analysen").json() == []
@@ -121,7 +121,7 @@ def test_fundstellen_einmal_nachbessern(monkeypatch, antworten, nachgebessert, w
         prompts.append(user)
         return antworten[len(prompts) - 1]
     monkeypatch.setattr(agent, "llm_chat", llm)
-    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""})
+    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""}, darf_senden=lambda: True)
     assert len(prompts) == (2 if nachgebessert else 1)
     assert r["phases"][0]["output"].startswith(agent.WARNUNG) is warnung
     # Auch ein Haftungshinweis mit Paragraf gilt nicht als Fundstelle

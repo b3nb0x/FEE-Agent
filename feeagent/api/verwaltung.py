@@ -11,7 +11,8 @@ from .gemeinsam import nutzer, require_admin
 router = APIRouter()
 
 # Nur diese Einstellungen stehen im Export, also keine Zugangsdaten
-EXPORT_EINSTELLUNGEN = ("endpoint", "model", "stundensatz", "kanzlei")
+EXPORT_EINSTELLUNGEN = ("endpoint", "model", "cloud_endpoint", "cloud_model",
+                       "stundensatz", "kanzlei")
 
 
 @router.get("/api/suche")
@@ -47,7 +48,7 @@ def export_api(request: Request):
         daten = {}
         for t in ("settings", "users", "fristen", "kontakte", "zeiten",
                   "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "empfaenger", "analysen",
-                  "datenschutz_fassungen", "audit"):
+                  "ki_freigaben", "datenschutz_fassungen", "audit"):
             cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
             daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]
     daten["settings"] = [s for s in daten["settings"] if s["key"] in EXPORT_EINSTELLUNGEN]

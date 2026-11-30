@@ -1,20 +1,17 @@
-"""KI-Endpoint und Kanzleidaten."""
+"""KI-Ziele (lokal und cloud) und Kanzleidaten."""
 import json
 import urllib.request
 from typing import Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import agent, db, netconfig
+from .. import agent, analysen, db, freigabe, netconfig
 from .gemeinsam import (
-    endpoint_pruefen,
     load_config,
     nutzer,
     require_admin,
     sauber,
-    save_config,
     stundensatz_lesen,
 )
 
@@ -22,45 +19,69 @@ router = APIRouter()
 
 
 class Settings(BaseModel):
-    endpoint: str
-    model: str
-    api_key: str = ""
+    endpoint: str = Field(max_length=500)  # lokales Ziel, darf leer sein
+    model: str = Field(max_length=200)
+    api_key: str = Field("", max_length=4000)
+    # Pflicht: Ein alter offener Tab bekommt 422 und überschreibt nichts
+    cloud_endpoint: str = Field(max_length=500)
+    cloud_model: str = Field(max_length=200)
+    cloud_api_key: str = Field(max_length=4000)
     stundensatz: str = ""   # €/h für Rechnungen
+
+
+class Pruefziel(BaseModel):
+    """Eingaben eines Bereichs, noch nicht gespeichert."""
+    slot: Literal["lokal", "cloud"]
+    endpoint: str = Field(max_length=500)
+    model: str = Field("", max_length=200)
+    api_key: str = Field("", max_length=4000)
+
+    def ziel(self) -> dict:
+        z = {"art": self.slot, "endpoint": self.endpoint.strip(),
+             "model": self.model.strip() or "test", "api_key": self.api_key.strip()}
+        if grund := freigabe.fehler(z) or \
+                freigabe.schluessel_fehler(z, [*db.ki_ziele().values()]):
+            raise HTTPException(400, grund)
+        return z
 
 
 @router.get("/api/settings")
 def get_settings(request: Request):
     cfg = load_config()
+    ziele = freigabe.ziele(cfg)
+    lokal, cloud = ziele["lokal"], ziele["cloud"]
+    admin = request.state.user["role"] == "admin"
     # Feste Liste: künftige geheime Einstellungen dürfen hier nicht erscheinen
-    return {"endpoint": cfg["endpoint"], "model": cfg["model"],
-            "stundensatz": cfg.get("stundensatz", ""),
-            "extern": netconfig.endpoint_extern(cfg["endpoint"]),
-            "api_key": cfg["api_key"] if request.state.user["role"] == "admin" else ""}
+    return {"endpoint": lokal["endpoint"], "model": lokal["model"],
+            "api_key": lokal["api_key"] if admin else "",
+            "cloud_endpoint": cloud["endpoint"], "cloud_model": cloud["model"],
+            "cloud_api_key": cloud["api_key"] if admin else "",
+            "stundensatz": cfg.get("stundensatz", "")}
 
 
 @router.post("/api/test")
-def test_verbindung(request: Request, s: Settings):
-    """Mini-Chat an den Endpoint – zeigt sofort, ob Token/Modell stimmen."""
+def test_verbindung(request: Request, p: Pruefziel):
+    """Mini-Chat ohne Falldaten – zeigt sofort, ob Token/Modell stimmen."""
     require_admin(request)
-    endpoint_pruefen(s.endpoint)
+    z = p.ziel()
     try:
-        antwort = agent.llm_chat(s.endpoint, s.model or "test",
+        antwort = agent.llm_chat(z["endpoint"], z["model"],
                                  "Du bist ein Verbindungstest.",
-                                 "Antworte nur mit: ok", s.api_key, timeout=30)
+                                 "Antworte nur mit: ok", z["api_key"], timeout=30)
         return {"ok": True, "antwort": antwort.strip()[:60]}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "fehler": str(e)[:200]}
 
 
 @router.post("/api/models")
-def list_models(request: Request, s: Settings):
+def list_models(request: Request, p: Pruefziel):
     """Modelle eines OpenAI-kompatiblen Endpoints für die Dropdown-Auswahl."""
     require_admin(request)
-    endpoint_pruefen(s.endpoint)
-    url = s.endpoint.rstrip("/") + "/models"
+    z = p.ziel()
+    url = z["endpoint"].rstrip("/") + "/models"
     headers = {}
-    if s.api_key:
-        headers["Authorization"] = f"Bearer {s.api_key}"
+    if z["api_key"]:
+        headers["Authorization"] = f"Bearer {z['api_key']}"
     req = urllib.request.Request(url, headers=headers)
     try:
         with netconfig.http_oeffnen(req, timeout=10) as r:
@@ -76,11 +97,13 @@ def list_models(request: Request, s: Settings):
 @router.post("/api/settings")
 def set_settings(s: Settings, request: Request):
     require_admin(request)
-    endpoint_pruefen(s.endpoint)
     stundensatz_lesen(s.stundensatz)
-    save_config(s.model_dump())
-    db.audit(nutzer(request), "einstellungen", "", urlsplit(s.endpoint).hostname)
-    return {"ok": True}
+    try:
+        with analysen.fall_sperre:
+            widerrufen = db.ki_einstellungen_speichern(s.model_dump(), nutzer(request))
+    except freigabe.Gesperrt as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "widerrufen": widerrufen}
 
 
 class Kanzlei(BaseModel):

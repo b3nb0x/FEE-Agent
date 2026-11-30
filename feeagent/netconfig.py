@@ -69,6 +69,24 @@ def endpoint_gueltig(url: str) -> bool:
         return False
 
 
+def endpoint_fehler(url: str, lokal: bool) -> str:
+    """Grund, warum der Endpoint für dieses Ziel nicht erlaubt ist ("" = erlaubt)."""
+    try:
+        netloc, _ = urlsplit(url).netloc, urlsplit(url).port  # .port prüft auch den Wert
+    except ValueError:
+        return "Der Endpoint ist ungültig"
+    if not endpoint_gueltig(url):
+        return "Endpoint muss mit http:// oder https:// beginnen"
+    if not _RE_NETLOC.fullmatch(netloc) or not url.isprintable() or set(url) & set("?# \\"):
+        return ("Der Endpoint darf nur aus Adresse, Port und Pfad bestehen "
+                "(ohne Zugangsdaten, „?“ und „#“)")
+    if lokal and endpoint_extern(url):
+        return "Dieser Endpoint ist nicht lokal. Externe Dienste gehören in den Bereich Cloud."
+    if not lokal and not url.lower().startswith("https://") and endpoint_extern(url):
+        return "Der Cloud-Endpoint muss mit https:// beginnen"
+    return ""
+
+
 def _lokale_hosts() -> set:
     """localhost und die in FEE_LOKALE_HOSTS ausdrücklich freigegebenen Namen."""
     namen = {n.strip().lower() for n in os.environ.get("FEE_LOKALE_HOSTS", "").split(",")}

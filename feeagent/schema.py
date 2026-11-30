@@ -55,6 +55,16 @@ CREATE TABLE IF NOT EXISTS analysen(
     frage TEXT NOT NULL, modell TEXT NOT NULL, status TEXT NOT NULL,
     phasen TEXT DEFAULT '[]', ergebnis TEXT DEFAULT '', fehler TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS idx_analysen_mandate ON analysen(mandate);
+CREATE TABLE IF NOT EXISTS ki_freigaben(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mandate TEXT NOT NULL, endpoint TEXT NOT NULL, host TEXT NOT NULL,
+    modell TEXT NOT NULL, text TEXT NOT NULL, nachweis TEXT NOT NULL,
+    erteilt_von TEXT NOT NULL, erteilt_am TEXT NOT NULL,
+    widerrufen_von TEXT NOT NULL DEFAULT '', widerrufen_am TEXT NOT NULL DEFAULT '',
+    grund TEXT NOT NULL DEFAULT '');
+-- Höchstens eine aktive Freigabe je Fall
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ki_freigabe_aktiv ON ki_freigaben(mandate)
+    WHERE widerrufen_am='';
 CREATE TABLE IF NOT EXISTS datenschutz_fassungen(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL, erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,
@@ -86,6 +96,7 @@ SPALTEN = [
     ("mandate_meta", "anzeigename", "TEXT DEFAULT ''"),
     ("mandate_meta", "rechtsgebiet", "TEXT DEFAULT ''"),
     ("mandate_meta", "status", "TEXT DEFAULT ''"),
+    ("analysen", "freigabe_id", "INTEGER"),  # NULL = lokal
     ("mandate_meta", "datenschutz_id", "INTEGER"),  # Hinweis, der bei der Online-Anfrage galt
 ]
 

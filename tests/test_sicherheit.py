@@ -96,7 +96,8 @@ def test_umleitung_wird_abgelehnt(client, gegenstelle, code):
     endpoint = gegenstelle.basis + "/um"
     with pytest.raises(urllib.error.HTTPError):
         agent.llm_chat(endpoint, "m", "s", "u", "GEHEIM")
-    r = client.post("/api/models", json={"endpoint": endpoint, "model": "", "api_key": "GEHEIM"})
+    r = client.post("/api/models", json={"slot": "lokal", "endpoint": endpoint, "model": "",
+                                          "api_key": "GEHEIM"})
     assert r.status_code == 502
     assert [p for p, _ in gegenstelle.anfragen] == ["/um/chat/completions", "/um/models"]
 
@@ -107,7 +108,7 @@ def test_proxy_nur_fuer_externe_endpoints(client, gegenstelle, monkeypatch):
     # Die alte Fassung nutzte den gemerkten Opener von urlopen
     monkeypatch.setattr(urllib.request, "_opener", None)
     monkeypatch.setenv("http_proxy", gegenstelle.basis)
-    ziel = {"endpoint": gegenstelle.basis + "/v1", "model": "", "api_key": "k"}
+    ziel = {"slot": "lokal", "endpoint": gegenstelle.basis + "/v1", "model": "", "api_key": "k"}
     assert agent.llm_chat(ziel["endpoint"], "m", "s", "u", "k") == "ok"
     assert client.post("/api/models", json=ziel).json() == ["modell"]
     # Über einen Proxy stünde hier die ganze Adresse
@@ -460,22 +461,22 @@ def test_unbekannte_einstellungen_bleiben_geheim(client, monkeypatch):
     import feeagent.auth as auth
     import feeagent.db as db
     from conftest import KANZLEI
-    client.post("/api/settings", json={"endpoint": "http://localhost/v1", "model": "m",
-                                       "api_key": "SCHLUESSEL", "stundensatz": "120,50"})
+    erwartet = {"endpoint": "http://localhost/v1", "model": "m", "stundensatz": "120,50",
+                "api_key": "SCHLUESSEL", "cloud_endpoint": "https://api.example/v1",
+                "cloud_model": "c", "cloud_api_key": "CLOUD-SCHLUESSEL"}
+    assert client.post("/api/settings", json=erwartet).status_code == 200
     client.put("/api/kanzlei", json=KANZLEI)
     db.set_settings({"smtp_passwort": "STRENG-GEHEIM"})
     monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
     client.post("/api/users", json={"username": "anna", "role": "nutzer"})
     anna = _gast()
     anna.post("/api/login", json={"username": "anna", "password": "x"})
-    erwartet = {"endpoint": "http://localhost/v1", "model": "m", "stundensatz": "120,50",
-                "extern": False, "api_key": "SCHLUESSEL"}
     assert client.get("/api/settings").json() == erwartet
-    assert anna.get("/api/settings").json() == {**erwartet, "api_key": ""}
+    assert anna.get("/api/settings").json() == {**erwartet, "api_key": "", "cloud_api_key": ""}
     export = client.get("/api/export")
     assert "GEHEIM" not in export.text and "SCHLUESSEL" not in export.text
     assert {s["key"] for s in export.json()["daten"]["settings"]} == {
-        "endpoint", "model", "stundensatz", "kanzlei"}
+        "endpoint", "model", "cloud_endpoint", "cloud_model", "stundensatz", "kanzlei"}
 
 
 def test_anmeldung_hat_kleine_groessengrenze():

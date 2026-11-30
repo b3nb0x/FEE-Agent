@@ -6,13 +6,14 @@ mehrere Serverprozesse wäre eine eigene Warteschlange nötig.
 import threading
 from pathlib import Path
 
-from . import agent, db
+from . import agent, db, freigabe
 from . import memory as fee_memory
 
 _nacheinander = threading.Lock()  # schont lokale Modelle
 
-# Verhindert Archivieren, während eine Analyse startet oder Falldaten schreibt.
-# Nur kurz halten, nie während eines Modellaufrufs. Reihenfolge: erst _nacheinander.
+# Verhindert Archivieren, Widerruf und neue KI-Einstellungen, während eine Analyse
+# startet oder Falldaten schreibt. Nur kurz halten, nie während eines Modellaufrufs.
+# Reihenfolge: _nacheinander → fall_sperre → Datenbank-Transaktion.
 fall_sperre = threading.Lock()
 
 
@@ -29,20 +30,23 @@ def kontext(ordner: Path) -> str:
     return ctx
 
 
-def starten(ordner: Path, frage: str, cfg: dict, nutzer: str) -> int | None:
-    """Analyse im Hintergrund starten; None, wenn im Fall schon eine läuft.
+def starten(ordner: Path, frage: str, art: str, nutzer: str,
+            bestaetigt: int | None = None) -> tuple | None:
+    """Analyse im Hintergrund starten: (ID, Ziel) oder None, wenn schon eine läuft.
 
-    Der Aufrufer hält fall_sperre und hat darunter geprüft, dass der Ordner existiert.
+    Löst freigabe.Gesperrt aus, wenn das Ziel nicht genutzt werden darf. Der Aufrufer
+    hält fall_sperre und hat darunter geprüft, dass der Ordner existiert.
     """
-    aid = db.analyse_neu(ordner.name, nutzer, frage, cfg["model"])
-    if aid is not None:
-        threading.Thread(target=_lauf, args=(aid, ordner, frage, cfg), daemon=True).start()
-    return aid
+    neu = db.analyse_neu(ordner.name, nutzer, frage, art, bestaetigt)
+    if neu is not None:
+        aid, ziel = neu
+        threading.Thread(target=_lauf, args=(aid, ordner, frage, ziel), daemon=True).start()
+    return neu
 
 
-def _lauf(aid: int, ordner: Path, frage: str, cfg: dict) -> None:
+def _lauf(aid: int, ordner: Path, frage: str, ziel: dict) -> None:
     def darf_senden() -> bool:
-        return db.analyse_setzen(aid, status="laeuft")  # False = nicht mehr aktiv
+        return db.analyse_darf_senden(aid, ziel)
 
     def fortschritt(phasen: list) -> bool:
         with fall_sperre:
@@ -60,7 +64,7 @@ def _lauf(aid: int, ordner: Path, frage: str, cfg: dict) -> None:
                 if not darf_senden():
                     return  # schon vor dem Start abgebrochen
                 fee_memory.all_entries(ordner)  # übernimmt eine alte memory.jsonl in die DB
-            r = agent.run_workflow(frage, kontext(ordner), cfg, mandate_dir=ordner,
+            r = agent.run_workflow(frage, kontext(ordner), ziel, mandate_dir=ordner,
                                    fortschritt=fortschritt, darf_senden=darf_senden)
             if r.get("abgebrochen"):
                 return
@@ -68,5 +72,7 @@ def _lauf(aid: int, ordner: Path, frage: str, cfg: dict) -> None:
                 db.analyse_setzen(aid, status="fehler", fehler=r["fehler"])
             else:
                 db.analyse_setzen(aid, status="fertig", ergebnis=r["final"])
+        except freigabe.Gesperrt as e:
+            db.analyse_setzen(aid, status="fehler", fehler=str(e))
         except Exception as e:  # noqa: BLE001 – sonst hinge die Analyse ewig auf "läuft"
             db.analyse_setzen(aid, status="fehler", fehler=f"Unerwarteter Fehler: {e}")

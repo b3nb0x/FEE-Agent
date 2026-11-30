@@ -1,53 +1,76 @@
 // Einstellungen, Nutzer, Sicherung und Protokoll (nur Admin)
-import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden, tabelle,
-  werte } from '../kern.js';
+import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden,
+  tabelle } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
 
-const ANBIETER = [['', 'Vorlage wählen …'], ['http://localhost:1234/v1', 'LM Studio (dieser Rechner)'],
-  ['http://localhost:8080/v1', 'llama.cpp (dieser Rechner)'], ['http://localhost:11434/v1', 'Ollama (dieser Rechner)'],
-  ['http://ollama:11434/v1', 'Ollama (Docker)'], ['https://api.mistral.ai/v1', 'Mistral (Cloud)'],
-  ['https://api.openai.com/v1', 'OpenAI (Cloud)'], ['https://api.anthropic.com/v1/', 'Claude (Cloud)'],
-  ['https://openrouter.ai/api/v1', 'OpenRouter (Cloud)']];
+// Vorsatz der Feldnamen → Bereich
+const KI = {
+  '': { slot: 'lokal', titel: 'Lokales Modell',
+    hinweis: 'Nur Dienste auf diesem Rechner oder im eigenen Netz. Kann leer bleiben. Ob ein lokaler Dienst '
+      + 'Daten selbst an eine Cloud weiterleitet, erkennt FEE-Agent nicht. Solche Dienste gehören in den Bereich Cloud.',
+    anbieter: [['http://localhost:1234/v1', 'LM Studio (dieser Rechner)'],
+      ['http://localhost:8080/v1', 'llama.cpp (dieser Rechner)'],
+      ['http://localhost:11434/v1', 'Ollama (dieser Rechner)'], ['http://ollama:11434/v1', 'Ollama (Docker)']] },
+  cloud_: { slot: 'cloud', titel: 'Cloud-Modell',
+    hinweis: 'Nur in Fällen nutzbar, die ein Admin dafür freigibt. Wer Adresse oder Modell ändert, widerruft '
+      + 'alle Freigaben. Vorher § 203 StGB, § 43e BRAO, DSGVO und Anbietervertrag klären.',
+    anbieter: [['https://api.mistral.ai/v1', 'Mistral'], ['https://api.openai.com/v1', 'OpenAI'],
+      ['https://api.anthropic.com/v1/', 'Claude'], ['https://openrouter.ai/api/v1', 'OpenRouter']] },
+};
 const KANZLEI = [['name', 'Kanzleiname'], ['strasse', 'Straße und Nr.'], ['plz', 'PLZ'], ['ort', 'Ort'],
   ['ansprechpartner', 'Ansprechpartner'], ['telefon', 'Telefon'], ['email', 'E-Mail'], ['iban', 'IBAN'],
   ['steuernummer', 'Steuernummer'], ['ust_id', 'USt-IdNr.']];
 
 async function modell({ lesen }) {
   const s = await lesen('/api/settings');
-  const modelle = h('datalist', { id: 'modelle' });
+
+  function kiBereich(vor, { slot, titel, hinweis, anbieter }) {
+    const modelle = h('datalist', { id: `modelle-${slot}` });
+    const el = name => form.elements[vor + name];
+    const eingaben = () => ({ slot, endpoint: el('endpoint').value, api_key: el('api_key').value });
+    // Schlüssel und Modellliste gehören zum bisherigen Anbieter
+    const andereAdresse = () => { el('api_key').value = ''; modelle.replaceChildren(); };
+    return h('section', { 'aria-label': titel }, h('h3', {}, titel), h('p', { class: 'leise' }, hinweis),
+      feld('Anbieter', vor + 'anbieter', { optionen: [['', 'Vorlage wählen …'], ...anbieter], onchange: e => {
+        if (!e.target.value || el('endpoint').value === e.target.value) return;
+        el('endpoint').value = e.target.value;
+        andereAdresse();
+      } }),
+      feld('Adresse (Endpoint)', vor + 'endpoint', { value: s[vor + 'endpoint'], type: 'url', maxlength: 500,
+        oninput: andereAdresse }),
+      feld('Modell', vor + 'model', { value: s[vor + 'model'], maxlength: 200, list: modelle.id }), modelle,
+      feld('API-Key', vor + 'api_key', { value: s[vor + 'api_key'], type: 'password', autocomplete: 'off' }),
+      h('div', { class: 'knoepfe' },
+        knopf('Modelle laden', async () => {
+          const namen = await senden('/api/models', eingaben());
+          modelle.replaceChildren(...namen.map(n => h('option', { value: n })));
+          melde(`${namen.length} Modelle gefunden. Sie erscheinen im Feld „Modell".`);
+        }),
+        knopf('Verbindung testen', async () => {
+          const r = await senden('/api/test', { ...eingaben(), model: el('model').value });
+          if (!r.ok) throw new Error(`Keine Verbindung: ${r.fehler}`);
+          melde(`Verbindung klappt. Antwort: ${r.antwort}`);
+        })));
+  }
+
   const form = formular({}, async d => {
-    await senden('/api/settings', { endpoint: d.endpoint, model: d.model, api_key: d.api_key,
-      stundensatz: d.stundensatz });
-    melde('Einstellungen gespeichert');
-  },
-  feld('Anbieter', 'anbieter', { optionen: ANBIETER, onchange: e => {
-    if (!e.target.value) return;
-    const f = e.target.form.elements;
-    // Schlüssel nie versehentlich an einen anderen Anbieter schicken
-    if (f.endpoint.value !== e.target.value) f.api_key.value = '';
-    f.endpoint.value = e.target.value;
-  } }),
-  feld('Adresse (Endpoint)', 'endpoint', { value: s.endpoint, required: true, type: 'url' }),
-  feld('Modell', 'model', { value: s.model, required: true, list: 'modelle' }), modelle,
-  feld('API-Key', 'api_key', { value: s.api_key, type: 'password', autocomplete: 'off' }),
-  feld('Stundensatz netto in € (Standard für Rechnungen)', 'stundensatz',
-    { value: s.stundensatz, inputmode: 'decimal' }),
-  h('div', { class: 'knoepfe' }, h('button', { type: 'submit', class: 'haupt' }, 'Speichern'),
-    knopf('Modelle laden', async () => {
-      const { endpoint, api_key } = werte(form);
-      const namen = await senden('/api/models', { endpoint, api_key, model: '' });
-      modelle.replaceChildren(...namen.map(n => h('option', { value: n })));
-      melde(`${namen.length} Modelle gefunden. Sie erscheinen im Feld „Modell".`);
-    }),
-    knopf('Verbindung testen', async () => {
-      const { endpoint, api_key, model } = werte(form);
-      const r = await senden('/api/test', { endpoint, api_key, model });
-      if (!r.ok) throw new Error(`Keine Verbindung: ${r.fehler}`);
-      melde(`Verbindung klappt. Antwort: ${r.antwort}`);
-    })));
-  return karte('KI-Modell und Stundensatz',
-    s.extern !== false && h('div', { class: 'warnung' }, '⚠️ Ein Cloud-Modell ist eingestellt. Vor der Nutzung mit '
-      + 'echten Mandaten § 203 StGB, § 43e BRAO und den Datenschutz klären.'), form);
+    // Neu laden: Ein anderer Admin kann das Cloud-Ziel inzwischen geändert haben
+    const alt = await lesen('/api/settings');
+    const ziel = x => `${x.cloud_endpoint.trim()} ${x.cloud_model.trim()}`;
+    if (alt.cloud_endpoint && ziel(alt) !== ziel(d) && !await frage('Cloud-Ziel ändern?',
+      'Alle Cloud-Freigaben werden widerrufen und laufende Cloud-Analysen abgebrochen. Bereits gesendete Daten '
+      + 'lassen sich nicht zurückholen. Jeder Fall braucht danach eine neue Freigabe, auch wenn du das alte Ziel '
+      + 'wieder einträgst.', 'Ändern und widerrufen')) return;
+    const { widerrufen } = await senden('/api/settings', Object.fromEntries(['endpoint', 'model', 'api_key',
+      'cloud_endpoint', 'cloud_model', 'cloud_api_key', 'stundensatz'].map(k => [k, d[k]])));
+    melde('Einstellungen gespeichert.' + (widerrufen ? ` Widerrufene Cloud-Freigaben: ${widerrufen}` : ''));
+  });
+  form.append(...Object.entries(KI).map(([vor, b]) => kiBereich(vor, b)),
+    h('h3', {}, 'Rechnungen'),
+    feld('Stundensatz netto in € (Standard für Rechnungen)', 'stundensatz',
+      { value: s.stundensatz, inputmode: 'decimal' }),
+    h('p', {}, h('button', { type: 'submit', class: 'haupt' }, 'Speichern')));
+  return karte('KI-Modelle und Stundensatz', form);
 }
 
 async function kanzlei({ lesen }, gespeichert) {

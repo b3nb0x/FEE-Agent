@@ -69,9 +69,11 @@ def users_register(request: Request, u: UserRole):
 @router.post("/api/users/role")
 def users_role(request: Request, u: UserRole):
     require_admin(request)
-    if u.role != "admin" and auth.letzter_admin(u.username):
+    try:
+        gefunden = auth.set_role(u.username, u.role)
+    except auth.LetzterAdmin:
         raise HTTPException(400, "Der letzte Admin kann nicht herabgestuft werden")
-    if not auth.set_role(u.username, u.role):
+    if not gefunden:
         raise HTTPException(404, "Nutzer nicht gefunden")
     db.audit(nutzer(request), "nutzer-rolle", "", f"{u.username}: {u.role}")
     return {"ok": True}
@@ -80,9 +82,11 @@ def users_role(request: Request, u: UserRole):
 @router.post("/api/users/remove")
 def users_remove(request: Request, u: UserRole):
     require_admin(request)
-    if auth.letzter_admin(u.username):
+    try:
+        gefunden = auth.remove(u.username)
+    except auth.LetzterAdmin:
         raise HTTPException(400, "Der letzte Admin kann nicht entfernt werden")
-    if not auth.remove(u.username):
+    if not gefunden:
         raise HTTPException(404, "Nutzer nicht gefunden")
     db.audit(nutzer(request), "nutzer-entfernen", "", u.username)
     return {"ok": True}

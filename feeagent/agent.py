@@ -104,7 +104,7 @@ class Abgebrochen(Exception):
 
 
 def run_workflow(question: str, mandate_ctx: str, settings: dict,
-                 mandate_dir: Path = None, fortschritt=None, darf_senden=None) -> dict:
+                 mandate_dir: Path = None, fortschritt=None, *, darf_senden) -> dict:
     """Führt den 6-Phasen-Workflow aus. Liefert {phases: [{name, output}], final}.
 
     fortschritt(phases) wird nach jedem Schritt aufgerufen und speichert ihn.
@@ -128,7 +128,7 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
     context = f"Mandat-Kontext:\n{mandate_ctx}{extra}\n\nNutzer-Anliegen:\n{question}"
 
     def fragen(system: str, user: str) -> str:
-        if darf_senden and not darf_senden():
+        if not darf_senden():
             raise Abgebrochen
         return llm_chat(settings["endpoint"], settings["model"], system, user,
                         settings.get("api_key", ""))

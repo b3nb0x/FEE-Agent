@@ -62,6 +62,8 @@ def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
         archiv = agent.MANDATE_DIR / "_archiv"
         archiv.mkdir(exist_ok=True)
         ziel = archiv / f"{slug}-{int(time.time())}"
+        # Vor dem Verschieben: Schlägt es fehl, bleibt die Freigabe widerrufen
+        db.ki_widerrufen(p.name, nutzer(request), "Fall archiviert")
         p.rename(ziel)
     db.portal_widerrufen(slug)
     db.audit(nutzer(request), "mandat-archivieren", slug, str(ziel))
@@ -72,11 +74,13 @@ def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
 def new_mandate(m: MandateCreate, request: Request):
     if not m.slug:
         raise HTTPException(400, "slug fehlt")
-    try:
-        p = agent.create_mandate(m.slug, m.anzeigename)
-    except FileExistsError:
-        raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
-                                 "(auch archivierte Mandate zählen)")
+    with analysen.fall_sperre:  # vorher darf im neuen Fall keine Analyse starten
+        try:
+            p = agent.create_mandate(m.slug, m.anzeigename)
+        except FileExistsError:
+            raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
+                                     "(auch archivierte Mandate zählen)")
+        db.ki_freigaben_entfernen(p.name)
     db.meta_set(p.name, anzeigename=m.anzeigename.strip()[:100],
                 rechtsgebiet=m.rechtsgebiet.strip()[:50])
     db.audit(nutzer(request), "mandat-anlegen", p.name, m.anzeigename)
@@ -369,8 +373,11 @@ def archiv_wiederherstellen(name: str, request: Request):
         raise HTTPException(404, "Nicht im Archiv gefunden")
     slug = eintraege[name][0]
     ziel = agent.mandate_path(slug)
-    if ziel.exists():
-        raise HTTPException(409, "Es gibt schon ein aktives Mandat mit diesem Namen")
-    (agent.MANDATE_DIR / "_archiv" / name).rename(ziel)
+    with analysen.fall_sperre:
+        if ziel.exists():
+            raise HTTPException(409, "Es gibt schon ein aktives Mandat mit diesem Namen")
+        # Eine ältere Version kann den Fall ohne Widerruf archiviert haben
+        db.ki_widerrufen(slug, nutzer(request), "Fall wiederhergestellt")
+        (agent.MANDATE_DIR / "_archiv" / name).rename(ziel)
     db.audit(nutzer(request), "mandat-wiederherstellen", slug, name)
     return {"ok": True, "slug": slug}

@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 import pytest
-from conftest import stammdaten
+from conftest import KI, stammdaten
 from fastapi.testclient import TestClient
 
 
@@ -179,8 +179,7 @@ def test_letzter_admin_geschuetzt_und_name_geprueft(client):
 
 
 def test_api_key_nur_fuer_admin_und_nicht_im_export(client, monkeypatch):
-    client.post("/api/settings", json={"endpoint": "http://x/v1", "model": "m",
-                                       "api_key": "GEHEIM", "stundensatz": "120,50"})
+    client.post("/api/settings", json={**KI, "api_key": "GEHEIM", "stundensatz": "120,50"})
     anna = _nutzer(client, monkeypatch)
     assert "GEHEIM" not in anna.get("/api/settings").text
     assert client.get("/api/settings").json()["api_key"] == "GEHEIM"
@@ -282,7 +281,7 @@ def test_rechnungsnummern_eindeutig_und_satz_aus_eingabe(client):
 
 
 def test_stundensatz_und_zahlstatus_validiert(client):
-    basis = {"endpoint": "http://x/v1", "model": "", "api_key": ""}
+    basis = KI
     assert client.post("/api/settings", json={**basis, "stundensatz": "abc"}).status_code == 400
     assert client.post("/api/settings", json={**basis, "stundensatz": "120,50"}).status_code == 200
     _mandat(client)
@@ -392,12 +391,12 @@ def test_workflow_stoppt_bei_fehler(monkeypatch):
         aufrufe.append(1)
         raise OSError("nicht erreichbar")
     monkeypatch.setattr(agent, "llm_chat", kaputt)
-    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""})
+    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""}, darf_senden=lambda: True)
     assert r["fehler"] and r["final"] == "" and len(aufrufe) == 1
 
 
 def test_haftungshinweis_immer_vollstaendig(monkeypatch):
     import feeagent.agent as agent
     monkeypatch.setattr(agent, "llm_chat", lambda *a, **k: "Schutz im Sinne des Rechtsstaats")
-    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""})
+    r = agent.run_workflow("x", "", {"endpoint": "", "model": ""}, darf_senden=lambda: True)
     assert agent.DISCLAIMER in r["final"]

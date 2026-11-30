@@ -13,6 +13,7 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `api/` | Je Themenbereich ein Modul. Prüft Rechte und Eingaben, rechnet nicht selbst |
 | `api/gemeinsam.py` | Hilfen, die mehrere Schnittstellen brauchen |
 | `analysen.py`, `agent.py` | KI-Analysen im Hintergrund, Aufrufe der Subagenten |
+| `freigabe.py` | Regeln für KI-Ziele und Cloud-Freigaben. Rechnet nur, ohne Datenbankzugriff |
 | `datenschutz.py` | Vorlage und Prüfregeln für den Hinweis am Anfrageformular |
 | `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
 | `schema.py` | Tabellen und Migrationen, nur hinzufügend |
@@ -20,7 +21,8 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `web/` | Oberfläche als ES-Module ohne Build-Schritt und ohne Inline-Code |
 
 ## Regeln
-1. **Abhängigkeiten nur nach unten:** `api` → Fachlogik → `db`. Nie umgekehrt.
+1. **Abhängigkeiten nur nach unten:** `api` → Fachlogik → `db`. Nie umgekehrt. Ausnahme:
+   Module, die nur rechnen (`freigabe.py`, `xrechnung.py`), darf `db` in Transaktionen nutzen.
 2. **Fälle** werden in `api/` nur über `gemeinsam.fall_ordner()` geöffnet, Originale nur
    über die Liste aus `gemeinsam.originale()`, nie über einen Pfad vom Browser.
 3. **Datenbank:** Migrationen fügen nur hinzu, damit die vorige Version weiter startet.
@@ -31,16 +33,20 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 5. **Protokoll:** Änderungen an Fristen, Dokumenten, Rechten, Rechnungen und Fällen
    protokollieren, aber keine Passwörter oder Schlüssel.
 6. **KI-Endpoint:** nur über `netconfig.http_oeffnen()` aufrufen. In `run_workflow()` läuft
-   jeder Modellaufruf über `fragen()`, das direkt davor `darf_senden()` prüft.
+   jeder Modellaufruf über `fragen()`, das direkt davor `darf_senden()` prüft (Pflichtangabe). Start und
+   Prüfung laufen über `db._ki_pruefen()`, jeweils in einer Transaktion.
 7. **`analysen.fall_sperre`:** halten, wenn eine Analyse startet, abgebrochen wird oder
-   Falldaten schreibt, und beim Archivieren. Nie während eines Modellaufrufs. Wer auch
-   `_nacheinander` braucht, nimmt es zuerst. Gilt nur innerhalb eines Serverprozesses.
+   Falldaten schreibt, beim Anlegen von Fällen über die Verwaltung, beim Archivieren und
+   Wiederherstellen, bei Cloud-Freigaben und beim Speichern der KI-Einstellungen. Nie während
+   eines Modellaufrufs. Reihenfolge: `_nacheinander` → `fall_sperre` → Datenbank-Transaktion.
+   Gilt nur innerhalb eines Serverprozesses; Freigabe, Start und Widerruf sichert zusätzlich
+   die Transaktion. Nie zusammen mit `auth._lock` oder `datenschutz.sperre` halten.
 8. **Einstellungen:** nur über feste Listen ausgeben (`get_settings`, `EXPORT_EINSTELLUNGEN`).
 9. **`datenschutz.sperre`:** halten, wenn eine Online-Anfrage geprüft und angelegt, eine
    Fassung freigegeben oder das Formular ausgeschaltet wird. Schützt auch den Zähler je
    Gerät. Gilt nur innerhalb eines Serverprozesses; unveränderliche Fassungen und höchstens
    eine aktive sichert zusätzlich die Datenbank.
-10. **Nutzer ändern:** laden und speichern immer unter `auth._lock` (nicht verschachteln).
+10. **Nutzer ändern:** laden, den letzten Admin prüfen und speichern immer unter `auth._lock` (nicht verschachteln).
 11. **Ohne Anmeldung** erreichbar sind nur die Wege in `schutz.OFFEN` und `OFFENE_PFADE`
     (ein Test prüft die vollständige Liste).
 12. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
