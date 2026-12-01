@@ -10,6 +10,7 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `server.py` | Nur Start (HTTP, HTTPS) |
 | `app.py` | App zusammensetzen: Schutz, Schnittstellen, Oberfläche |
 | `schutz.py` | Für jede Anfrage: Netz, Herkunft, Größe, Anmeldung, Header |
+| `auth.py`, `konto.py` | Passwörter, Anmeldung und Sitzungen; Befehl für Admins auf dem Server |
 | `api/` | Je Themenbereich ein Modul. Prüft Rechte und Eingaben, rechnet nicht selbst |
 | `api/gemeinsam.py` | Hilfen, die mehrere Schnittstellen brauchen |
 | `analysen.py`, `agent.py` | KI-Analysen im Hintergrund, Aufrufe der Subagenten |
@@ -49,9 +50,16 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
    Fassung freigegeben oder das Formular ausgeschaltet wird. Schützt auch den Zähler je
    Gerät. Gilt nur innerhalb eines Serverprozesses; unveränderliche Fassungen und höchstens
    eine aktive sichert zusätzlich die Datenbank.
-10. **Nutzer ändern:** laden, den letzten Admin prüfen und speichern immer unter `auth._lock` (nicht verschachteln).
+10. **Nutzer und Passwörter ändern:** prüfen und speichern immer in **einer** Transaktion in
+    `db.py`, denn `feeagent.konto` läuft in einem eigenen Prozess. `users` nie leeren und neu
+    schreiben: Der Trigger `nutzer_geloescht` löscht dann die Passwörter. Keine Spalten an
+    `users` anhängen, sonst kann die vorige Version nicht mehr speichern. Jede Sitzung ist an
+    den Hash gebunden, mit dem sie geprüft wurde, und `auth.session()` vergleicht ihn jedes
+    Mal. Hashes nie ausgeben oder exportieren. scrypt nur über `auth._scrypt()` (Begrenzung).
 11. **Ohne Anmeldung** erreichbar sind nur die Wege in `schutz.OFFEN` und `OFFENE_PFADE`
-    (ein Test prüft die vollständige Liste).
+    (ein Test prüft die vollständige Liste). Mit Startpasswort geht nur
+    `schutz.MIT_STARTPASSWORT` (ein Test prüft alle anderen Wege). 422-Antworten
+    enthalten nie die Eingaben.
 12. **Sicherungen:** `sicherung.sperre` schützt nur lokale Arbeit (Bauen, Prüfen,
     Verschlüsseln) und das endgültige Löschen. Web-Anfragen warten nie darauf (409).
     `autosicherung.lauf_sperre` schützt den ganzen automatischen Lauf und das Einrichten des

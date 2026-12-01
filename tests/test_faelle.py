@@ -2,7 +2,7 @@
 import sqlite3
 
 import pytest
-from conftest import stammdaten
+from conftest import konto, stammdaten
 
 
 def _fall(client, slug="tf", **mehr):
@@ -90,8 +90,7 @@ def test_loeschen_entfernt_alles_aber_nur_diesen_fall(client):
     assert client.get("/api/mandates/tf/fristen").json() == []
 
 
-def test_loeschen_ist_abgesichert(client, monkeypatch):
-    import feeagent.auth as auth
+def test_loeschen_ist_abgesichert(client):
     from fastapi.testclient import TestClient
     from feeagent import server
     _fall(client)
@@ -100,10 +99,9 @@ def test_loeschen_ist_abgesichert(client, monkeypatch):
     assert _loeschen(client, name, bestaetigung="TF").status_code == 400
     assert _loeschen(client, name, grund="").status_code == 422
     assert _loeschen(client, "..%2F" + name).status_code == 404
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
+    konto("anna")
     anna = TestClient(server.app, client=("10.0.0.52", 5))
-    anna.post("/api/login", json={"username": "anna", "password": "x"})
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
     assert _loeschen(anna, name).status_code == 403
     assert len(client.get("/api/archiv").json()) == 1
 

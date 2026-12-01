@@ -85,15 +85,14 @@ def test_xrechnung_braucht_email_und_daten(client):
         assert client.get(f"{url}/{x}").status_code == 409
 
 
-def test_kanzleidaten_nur_admin(client, monkeypatch):
-    import feeagent.auth as auth
+def test_kanzleidaten_nur_admin(client):
+    from conftest import konto
     from fastapi.testclient import TestClient
     from feeagent import server
     _rechnung(client)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
+    konto("anna")
     anna = TestClient(server.app, client=("10.0.0.52", 5))
-    anna.post("/api/login", json={"username": "anna", "password": "x"})
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
     assert anna.get("/api/kanzlei").status_code == 403
     assert anna.put("/api/kanzlei", json=KANZLEI).status_code == 403
     assert "kanzlei" not in anna.get("/api/settings").json()

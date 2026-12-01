@@ -18,10 +18,9 @@ def _upload(client, name="brief.txt", inhalt=b"Hallo Welt", slug="tf"):
 
 
 def _anna(client, monkeypatch):
-    import feeagent.auth as auth
+    from conftest import konto
     from feeagent import server
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: p == "test")
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    konto("anna")
     c = TestClient(server.app, client=("10.0.0.52", 5))
     assert c.post("/api/login", json={"username": "anna", "password": "test"}).status_code == 200
     return c
@@ -111,6 +110,7 @@ def test_cloud_modell_braucht_bestaetigung(client, monkeypatch):
 
 def test_protokoll_login_und_nur_admin_global(client, monkeypatch):
     client.post("/api/login", json={"username": "geheimes-passwort", "password": "x"})
+    client.post("/api/users", json={"username": "bob", "role": "nutzer"})
     anna = _anna(client, monkeypatch)
     log = client.get("/api/audit").json()
     assert {"login", "login-fehlgeschlagen", "nutzer-registrieren"} <= {a["aktion"] for a in log}

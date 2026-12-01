@@ -87,13 +87,12 @@ def _anzahl(tabelle="unterschriften"):
 
 # ---------------------------------------------------------------- Texte
 
-def test_texte_rollen_freigabe_und_unveraenderlich(fall, monkeypatch):
-    import feeagent.auth as auth
+def test_texte_rollen_freigabe_und_unveraenderlich(fall):
+    from conftest import konto
     import feeagent.db as db
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    fall.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    konto("anna")
     anna = _client("10.0.0.71")
-    anna.post("/api/login", json={"username": "anna", "password": "x"})
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
     tid = fall.post("/api/unterschrift-texte", json=TEXT).json()["id"]
     for c, status in ((anna, 403), (_client("10.0.0.72"), 401)):
         assert c.get("/api/unterschrift-texte").status_code == status

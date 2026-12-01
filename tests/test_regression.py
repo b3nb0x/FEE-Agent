@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from datetime import date
 
 import pytest
-from conftest import KI, stammdaten
+from conftest import KI, konto, stammdaten
 from fastapi.testclient import TestClient
 
 
@@ -24,10 +24,8 @@ def _rechnung(client, slug="tf", text="t"):
 
 def _nutzer(client, monkeypatch, name="anna"):
     """Registrierter Nicht-Admin mit eigener Sitzung."""
-    import feeagent.auth as auth
     from feeagent import server
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: p == "test")
-    client.post("/api/users", json={"username": name, "role": "nutzer"})
+    konto(name)
     c = TestClient(server.app, client=("10.0.0.52", 5))
     assert c.post("/api/login", json={"username": name, "password": "test"}).status_code == 200
     return c
@@ -140,12 +138,10 @@ def test_naechste_frist_in_mandatsliste_und_erledigt_404(client):
 
 # ---------------------------------------------------------------- Sicherheit
 
-def test_unregistriertes_konto_abgelehnt(client, monkeypatch):
-    import feeagent.auth as auth
+def test_unregistriertes_konto_abgelehnt(client):
     from feeagent import server
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
     c = TestClient(server.app, client=("10.0.0.53", 5))
-    assert c.post("/api/login", json={"username": "fremd", "password": "x"}).status_code == 401
+    assert c.post("/api/login", json={"username": "fremd", "password": "test"}).status_code == 401
     assert "fremd" not in client.get("/api/users").json()
 
 

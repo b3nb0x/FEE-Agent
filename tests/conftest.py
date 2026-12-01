@@ -1,4 +1,4 @@
-"""FEE-Agent Test-Fixtures: isolierte DB + Mandatsverzeichnis + PAM-Mock."""
+"""FEE-Agent Test-Fixtures: isolierte DB + Mandatsverzeichnis + Admin b3n/test."""
 import os
 import sys
 import tempfile
@@ -26,7 +26,9 @@ def test_env(tmp_path, monkeypatch):
     db.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(agent, "MANDATE_DIR", tmp_path / "mandate")
     agent.MANDATE_DIR.mkdir()
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: u == "b3n" and p == "test")
+    # Nur hier billiger. test_konten.py prüft die echten Werte.
+    monkeypatch.setattr(auth, "SCRYPT", (2**4, 8, 1))
+    konto("b3n", "admin")
 
     auth.SESSIONS.clear()
     auth._fehlversuche.clear()
@@ -39,6 +41,14 @@ def test_env(tmp_path, monkeypatch):
     unterschrift._versuche.clear()
     client = TestClient(server.app, client=("10.0.0.51", 5))
     return client
+
+
+def konto(name, rolle="nutzer", passwort="test"):
+    """Konto mit eigenem Passwort anlegen, also ohne Startpasswort."""
+    import feeagent.auth as auth
+    import feeagent.db as db
+    hash_ = auth.passwort_hash(passwort)
+    assert db.nutzer_neu(name, rolle, "x") and db.passwort_aendern(name, "x", hash_)
 
 
 @pytest.fixture()

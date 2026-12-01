@@ -79,17 +79,91 @@ def set_settings(cfg: dict) -> None:
 
 # ------------------------------------------------------------------ Nutzer
 
+# Alle Änderungen in einer Transaktion: Auch der Befehl feeagent.konto schreibt, in einem
+# eigenen Prozess. users nie leeren und neu schreiben, das löscht alle Passwörter (Trigger).
+
+class LetzterAdmin(Exception):
+    """Ohne diesen Nutzer gäbe es keinen Admin mehr."""
+
+
 def load_users() -> dict:
+    """Für die Verwaltung: Rolle und Art des Passworts, nie der Hash."""
     with conn() as c:
-        return {name: {"role": role} for name, role in
-                c.execute("SELECT name, role FROM users")}
+        return {name: {"role": role, "passwort": passwort} for name, role, passwort in c.execute(
+            "SELECT name, role, CASE start WHEN 1 THEN 'start' WHEN 0 THEN 'eigen' ELSE 'fehlt' "
+            "END FROM users LEFT JOIN passwoerter USING(name) ORDER BY name")}
 
 
-def save_users(users: dict) -> None:
+def konto(name: str) -> dict | None:
+    """hash und start sind None, wenn es noch kein Passwort gibt."""
     with conn() as c:
-        c.execute("DELETE FROM users")
-        c.executemany("INSERT INTO users VALUES(?,?)",
-                      [(k, v["role"]) for k, v in users.items()])
+        row = c.execute("SELECT role, hash, start FROM users LEFT JOIN passwoerter USING(name) "
+                        "WHERE name=?", (name,)).fetchone()
+    return dict(zip(("role", "hash", "start"), row)) if row else None
+
+
+def _passwort_setzen(c, name: str, hash_: str, start: bool) -> None:
+    c.execute("INSERT OR REPLACE INTO passwoerter VALUES(?,?,?)", (name, hash_, int(start)))
+
+
+def nutzer_neu(name: str, role: str, hash_: str) -> bool:
+    """Nutzer mit Startpasswort anlegen. False = den Namen gibt es schon."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        neu = c.execute("INSERT OR IGNORE INTO users VALUES(?,?)", (name, role)).rowcount > 0
+        if neu:
+            _passwort_setzen(c, name, hash_, True)
+    return neu
+
+
+def admin_setzen(name: str, hash_: str) -> bool:
+    """Admin anlegen oder sein Passwort ersetzen. False = der Nutzer ist kein Admin."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("INSERT OR IGNORE INTO users VALUES(?,'admin')", (name,))
+        if c.execute("SELECT role FROM users WHERE name=?", (name,)).fetchone() != ("admin",):
+            return False
+        _passwort_setzen(c, name, hash_, False)
+    return True
+
+
+def startpasswort_setzen(name: str, hash_: str) -> bool:
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if not c.execute("SELECT 1 FROM users WHERE name=?", (name,)).fetchone():
+            return False
+        _passwort_setzen(c, name, hash_, True)
+    return True
+
+
+def passwort_aendern(name: str, alt: str, neu: str) -> bool:
+    """False = der alte Hash gilt nicht mehr (inzwischen geändert, zurückgesetzt, entfernt)."""
+    with conn() as c:
+        return c.execute("UPDATE passwoerter SET hash=?, start=0 WHERE name=? AND hash=?",
+                         (neu, name, alt)).rowcount > 0
+
+
+def _letzter_admin(c, name: str) -> bool:
+    """Admins ohne Passwort (nach dem Update) zählen nicht: Sie können sich nicht anmelden."""
+    return c.execute("SELECT 1 FROM users WHERE name=? AND role='admin' AND NOT EXISTS("
+                     "SELECT 1 FROM users u JOIN passwoerter p ON p.name=u.name "
+                     "WHERE u.role='admin' AND u.name<>?)", (name, name)).fetchone() is not None
+
+
+def nutzer_rolle(name: str, role: str) -> bool:
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if role != "admin" and _letzter_admin(c, name):
+            raise LetzterAdmin
+        return c.execute("UPDATE users SET role=? WHERE name=?", (role, name)).rowcount > 0
+
+
+def nutzer_entfernen(name: str) -> bool:
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if _letzter_admin(c, name):
+            raise LetzterAdmin
+        return c.execute("DELETE FROM users WHERE name=?", (name,)).rowcount > 0
 
 
 # ------------------------------------------------------------------ Memory

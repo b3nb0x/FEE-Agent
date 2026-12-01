@@ -417,9 +417,9 @@ def test_kommandozeile_ohne_web_und_ohne_spuren(client, fall, tmp_path):
     shutil.move(z, geraet / "s.zip")
     heim = tmp_path / "heim"
     heim.mkdir()
-    # Wie auf dem Schlüsselgerät: ohne FastAPI und PAM, mit leerem Heimordner
+    # Wie auf dem Schlüsselgerät: ohne FastAPI, mit leerem Heimordner
     code = ("import sys, runpy\n"
-            "for m in ('fastapi', 'pydantic', 'starlette', 'pam', 'uvicorn'): sys.modules[m] = None\n"
+            "for m in ('fastapi', 'pydantic', 'starlette', 'uvicorn'): sys.modules[m] = None\n"
             "sys.argv = ['x', '--pruefen', sys.argv[1]]\n"
             "runpy.run_module('feeagent.sicherung', run_name='__main__')\n")
     env = {"PATH": os.environ["PATH"], "HOME": str(heim), "PYTHONPATH": str(REPO),
@@ -902,13 +902,12 @@ def test_keine_geheimnisse_in_settings_export_und_protokoll(client, auto, keys):
     assert "BEGIN PGP" not in client.get("/api/sicherung/status").text
 
 
-def test_alles_nur_fuer_admins(client, monkeypatch):
-    import feeagent.auth as auth
+def test_alles_nur_fuer_admins(client):
+    from conftest import konto
     from feeagent import server
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    konto("anna")
     anna = TestClient(server.app, client=("10.0.0.95", 5))
-    anna.post("/api/login", json={"username": "anna", "password": "x"})
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
     gast = TestClient(server.app, client=("10.0.0.96", 5))
     wege = [("GET", "status", None), ("POST", "schluessel/pruefen", {"text": "x"}),
             ("PUT", "schluessel", {"text": "x", "fingerabdruck": "x", "verglichen": True}),

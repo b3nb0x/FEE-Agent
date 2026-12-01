@@ -1,6 +1,6 @@
 // Einstellungen, Nutzer, Sicherung und Protokoll (nur Admin)
 import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden,
-  tabelle } from '../kern.js';
+  tabelle, zustand } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
 import autosicherung from './sicherung.js';
 import unterschrifttexte from './unterschrifttexte.js';
@@ -165,11 +165,21 @@ async function datenschutz({ lesen }, setzeNeu) {
     fassungen, form);
 }
 
+const PASSWORT = { eigen: 'Eigenes Passwort', start: 'Startpasswort, noch nicht ersetzt',
+  fehlt: 'Kein Passwort, Anmeldung nicht möglich' };
+
+// Erst zeigen, dann die Liste neu laden: Der Server nennt das Startpasswort nur einmal
+const zeigeStartpasswort = (name, startpasswort) => dialog(`Startpasswort für „${name}“`, [
+  h('div', { class: 'warnung' }, 'Dieses Passwort wird nur jetzt angezeigt. Gib es persönlich weiter. '
+    + 'Nach dem ersten Anmelden muss ein eigenes Passwort festgelegt werden.'),
+  feld('Startpasswort', 'startpasswort', { value: startpasswort, readonly: true, autocomplete: 'off',
+    spellcheck: 'false', autofocus: true, onfocus: e => e.target.select() })], { ok: 'Schließen' });
+
 const nutzer = ({ lesen }) => bereich(async neu => karte('Nutzer',
-  h('p', { class: 'leise' }, 'Nur freigegebene Linux-Konten können sich anmelden. Änderungen gelten sofort. '
-    + 'Das Linux-Konto selbst bleibt unverändert.'),
-  tabelle(['Konto', 'Rolle', ''], Object.entries(await lesen('/api/users')).map(([name, { role }]) => [
-    h('strong', {}, name), role,
+  h('p', { class: 'leise' }, 'Änderungen gelten sofort. Neue Konten und zurückgesetzte Passwörter '
+    + 'bekommen ein Startpasswort. Dein eigenes Passwort änderst du oben unter „Passwort ändern“.'),
+  tabelle(['Konto', 'Rolle', 'Passwort', ''], Object.entries(await lesen('/api/users')).map(([name, { role, passwort }]) => [
+    h('strong', {}, name), role, h('span', { class: passwort === 'fehlt' && 'rot' }, PASSWORT[passwort]),
     h('div', { class: 'knoepfe' },
       knopf(role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen', async () => {
         const rolle = role === 'admin' ? 'nutzer' : 'admin';
@@ -177,15 +187,27 @@ const nutzer = ({ lesen }) => bereich(async neu => karte('Nutzer',
         await senden('/api/users/role', { username: name, role: rolle });
         await neu();
       }),
-      knopf('Zugriff entziehen', async () => {
-        if (!await frage('Zugriff entziehen', `„${name}" kann sich dann nicht mehr anmelden.`, 'Entziehen')) return;
+      name !== zustand.nutzer.user && knopf('Passwort zurücksetzen', async () => {
+        if (!await frage('Passwort zurücksetzen', `„${name}“ wird überall abgemeldet und bekommt ein neues `
+          + 'Startpasswort.', 'Zurücksetzen')) return;
+        const r = await senden('/api/users/passwort', { username: name, role: '' });
+        await zeigeStartpasswort(name, r.startpasswort);
+        await neu();
+      }),
+      knopf('Konto löschen', async () => {
+        if (!await frage('Konto löschen', `„${name}" kann sich dann nicht mehr anmelden. Das Passwort wird gelöscht.`,
+          'Löschen')) return;
         await senden('/api/users/remove', { username: name, role: '' });
         await neu();
       }, 'gefahr'))]), ''),
-  formular({ class: 'zeile' }, async d => { await senden('/api/users', d); await neu(); },
-    feld('Linux-Konto', 'username', { required: true, autocomplete: 'off' }),
+  formular({ class: 'zeile' }, async d => {
+    const r = await senden('/api/users', d);
+    await zeigeStartpasswort(d.username, r.startpasswort);
+    await neu();
+  },
+    feld('Benutzername', 'username', { required: true, autocomplete: 'off', autocapitalize: 'none' }),
     feld('Rolle', 'role', { optionen: [['nutzer', 'nutzer'], ['admin', 'admin']] }),
-    h('button', { type: 'submit' }, 'Freigeben'))));
+    h('button', { type: 'submit' }, 'Konto anlegen'))));
 
 const sicherung = ({ lesen }) => karte('Sicherung von Hand und Export',
   h('p', { class: 'leise' }, 'Die Sicherung enthält Datenbank, API-Key und alle Fälle samt Archiv. Sie liegt auf '

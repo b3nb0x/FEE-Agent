@@ -35,8 +35,13 @@ OFFEN = ("/", "/anfrage", "/api/login", "/api/anfrage", "/api/anfrage/info",
 OFFENE_PFADE = ("/portal/", "/static/")  # static enthält nur Programmcode
 
 
-# Ohne Login erreichbar. Beim Absenden kommt das Bild als Base64 dazu.
+# Mehr darf eine Sitzung nicht, bis das Startpasswort ersetzt ist
+MIT_STARTPASSWORT = ("/api/me", "/api/passwort", "/api/logout")
+
+
+# Ohne Login erreichbar (außer /api/passwort). Beim Absenden kommt das Bild als Base64 dazu.
 KLEINE_GRENZEN = {"/api/anfrage": MAX_ANFRAGE, "/api/login": MAX_ANFRAGE,
+                  "/api/passwort": MAX_ANFRAGE,
                   "/api/unterschrift/oeffnen": 1024, "/api/unterschrift/beenden": 1024,
                   "/api/unterschrift/absenden": 300 * 1024}
 
@@ -99,12 +104,15 @@ async def guard(request, call_next):
                             content={"detail": "Netzwerk nicht erlaubt"})
     if fehler := _anfrage_fehler(request):
         return fehler
-    if request.url.path not in OFFEN and \
-            not request.url.path.startswith(OFFENE_PFADE):
+    pfad = request.scope["path"]  # request.url hängt auch vom Host-Header ab
+    if pfad not in OFFEN and not pfad.startswith(OFFENE_PFADE):
         sess = auth.session(request.cookies.get("fee_session", ""))
         if not sess:
             return JSONResponse(status_code=401,
                                 content={"detail": "Nicht angemeldet"})
+        if sess["startpasswort"] and pfad not in MIT_STARTPASSWORT:
+            return JSONResponse(status_code=403, content={
+                "detail": "Bitte zuerst ein eigenes Passwort festlegen"})
         request.state.user = sess
     return await call_next(request)
 

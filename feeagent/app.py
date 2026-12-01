@@ -2,7 +2,8 @@
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db, schutz
@@ -39,6 +40,13 @@ for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
               schriftverkehr, portal, verwaltung, datenschutz, sicherung,
               unterschrift):
     app.include_router(modul.router)
+
+
+@app.exception_handler(RequestValidationError)
+def eingabefehler(request, e):
+    """Wie der Standard, aber ohne die Eingaben: Darunter können Passwörter sein."""
+    return JSONResponse(status_code=422, content={
+        "detail": [{k: f[k] for k in ("type", "loc", "msg")} for f in e.errors()]})
 
 
 @app.get("/")

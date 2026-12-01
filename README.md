@@ -34,6 +34,7 @@ cd FEE-Agent
 Dann im Browser öffnen: **http://localhost:8765**
 
 `run.sh` legt beim ersten Start eine virtuelle Python-Umgebung an und installiert FastAPI/uvicorn.
+Vor der ersten Anmeldung den [ersten Admin anlegen](#konten-und-passwörter).
 
 **Modell einbinden** (Seite „Verwaltung"). Lokale Modelle und Cloud-Modelle haben getrennte
 Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freigeben):
@@ -119,8 +120,8 @@ Apache License 2.0 (siehe `LICENSE`)
 
 ## Sicherheit und Grenzen
 
-- **Zugriff:** Das erste Konto wird Admin. Alle weiteren PC-Konten muss ein Admin
-  unter „Verwaltung" registrieren. Sitzungen enden nach 12 Stunden.
+- **Zugriff:** nur mit eigenen [Konten und Passwörtern](#konten-und-passwörter). Sitzungen
+  enden nach 12 Stunden.
 - **Erlaubte Netze:** das eigene /24-Netz, dazu (wegen Docker) **immer** `172.16.0.0/12` und
   `192.168.0.0/16`. Das können auch Gäste-, VPN- oder Geräte-Netze sein: dort per Firewall
   sperren. Weitere Netze lassen sich mit `FEE_TRUSTED_NETS` ergänzen, z. B. `10.20.0.0/24`. In
@@ -173,6 +174,55 @@ Apache License 2.0 (siehe `LICENSE`)
   Kanzleidaten, nie Zugangsdaten. Die Freigaben sind samt Fundstelle enthalten.
 - **Kalender (ICS):** enthält Mandatsnamen und Termintitel, aber keine Fristtexte.
   Er ist eine Momentaufnahme und ersetzt keine Fristenkontrolle.
+
+## Konten und Passwörter
+
+FEE-Agent hat eigene Konten, unabhängig von den Konten des Rechners. Es gibt kein
+Standardpasswort, und über das Netz lässt sich kein erster Admin einrichten.
+
+**Ersten Admin anlegen** oder ein vergessenes Admin-Passwort ersetzen, auch im laufenden
+Betrieb. Den Befehl im Ordner von FEE-Agent in einem Terminal starten. Er fragt das Passwort
+zweimal verdeckt ab:
+
+```bash
+./.venv/bin/python -m feeagent.konto NAME                        # Standard-Installation
+docker compose exec fee-agent python -m feeagent.konto NAME      # laufender Container
+docker compose run --rm fee-agent python -m feeagent.konto NAME  # Container läuft nicht
+```
+
+In der Standard-Installation denselben Systemnutzer und dieselbe `FEE_DB_PATH` wie für den
+Server nutzen. Prüfe den angezeigten Datenbankpfad. Meldet der Befehl unerwartet, dass der Name
+**neu** ist, mit Strg+C abbrechen und Name und Pfad prüfen. Konten ohne Admin-Rechte ändert
+er nicht. Eine Sperre nach fünf Versuchen hebt er nicht auf: fünf Minuten warten.
+
+- **Weitere Konten** legt ein Admin in der „Verwaltung" an. FEE-Agent zeigt das zufällige
+  Startpasswort genau einmal. Gib es persönlich weiter. Vor einem eigenen Passwort sind damit
+  nur der Passwortwechsel und das Abmelden möglich. Es läuft nicht ab. Wird es nicht
+  gebraucht, das Konto löschen.
+- **Passwort vergessen:** Ein Admin setzt es genauso zurück. Bisherige Sitzungen enden sofort.
+- **Passwort ändern** (oben auf jeder Seite): nur mit dem bisherigen Passwort, 12 bis 128
+  Zeichen. Alle anderen Sitzungen des Kontos enden.
+- **Speicherung:** nur als scrypt-Hash mit eigenem Salt (N=2^17, r=8, p=1). Eine Prüfung braucht
+  rund 128 MB Arbeitsspeicher, höchstens zwei laufen gleichzeitig.
+
+**Update von einer Version mit Linux-Konten:** vorher sichern und die alte Version beenden. Nutzer
+und Rollen bleiben, haben aber **noch kein Passwort**. Nach dem Update mit dem Befehl oben
+einen vorhandenen Admin mit genau seinem bisherigen Namen freischalten. Er setzt dann in der
+„Verwaltung" die Passwörter aller anderen zurück. Nicht mehr benötigte Konten löschen.
+Admins ohne Passwort zählen nicht als letzter Admin. In Docker entfallen Nutzer, die
+mit `useradd` im Container angelegt wurden.
+
+**⚠️ Zurück zu einer Version mit Linux-Konten:**
+- Vorher in der „Verwaltung" alle Konten löschen, zu denen nicht **dieselbe Person** ein
+  gleichnamiges Linux-Konto hat. Die alte Version prüft wieder nur das Linux-Passwort: Wer das
+  passende Linux-Konto hat, bekäme sonst den Zugriff. Mindestens ein Admin braucht
+  ein passendes Linux-Konto. Gibt es **gar keinen** Nutzer, wird dort das erste angemeldete
+  Linux-Konto Admin. Dann FEE-Agent beenden.
+- Die alte Version braucht wieder `python-pam` (`./.venv/bin/pip install -r requirements.txt`,
+  in Docker das Image neu bauen).
+- **Ändert die alte Version auch nur einen Nutzer, löscht die Datenbank alle Passwörter.**
+  So erbt kein neues Konto mit gleichem Namen ein altes Passwort. Nach dem erneuten
+  Update wieder mit dem Befehl beginnen. Ohne Änderung gelten die bisherigen Passwörter weiter.
 
 ## Cloud-KI je Fall freigeben
 
@@ -301,8 +351,9 @@ automatische Sicherung eingeschaltet ist. Mit
 Passwort wird sie per GnuPG (AES-256) verschlüsselt (`.zip.gpg`) und zur Kontrolle
 wieder entschlüsselt. **Das Passwort wird nicht gespeichert: Ohne Passwort ist die
 Sicherung verloren.** Ohne Passwort bleibt die ZIP unverschlüsselt. Die Sicherung
-enthält auch den API-Key und liegt auf demselben Rechner: regelmäßig extern
-kopieren. TLS-Schlüssel und Systemdienst sind nicht enthalten. Vor dem Speichern wird
+enthält auch den API-Key und die Passwort-Hashes aller Konten (mit einem Hash lassen sich
+Passwörter ohne Begrenzung der Versuche durchprobieren) und liegt auf demselben Rechner: geschützt
+aufbewahren und regelmäßig extern kopieren. TLS-Schlüssel und Systemdienst sind nicht enthalten. Vor dem Speichern wird
 jede Sicherung vollständig entpackt und geprüft. Datenbank und Dateien sind kein
 gemeinsamer Schnappschuss: Während der Sicherung am besten nichts ändern. Nicht lesbare
 Ordner, Sonderdateien und Dateien, die sich ständig ändern, führen zu einem Fehler. Sicherungen
@@ -332,6 +383,13 @@ eingeschaltete Automatik und aktive Cloud-Freigaben enthalten: `FEE_BACKUP_EXTER
 überall entfernen (auch im Dienst oder in Compose), dann die Automatik ausschalten und alle
 Freigaben prüfen. Nach jeder Wiederherstellung auch die Portal-Links prüfen: Inzwischen
 widerrufene Links können wieder gelten.
+
+**⚠️ Konten, Rollen und Passwörter gelten wieder wie in der Sicherung**, auch inzwischen
+gelöschte Konten und ersetzte Passwörter. Deshalb vor der Freigabe im Netz Nutzer und Rollen
+prüfen. Passwörter zurücksetzen, die seitdem geändert wurden, vor allem nach einem Verdacht auf
+Missbrauch. Passt kein Admin-Passwort mehr oder stammt die Sicherung aus einer Version mit
+Linux-Konten, hilft der Befehl unter [Konten und Passwörter](#konten-und-passwörter). Alle
+alten Sitzungen enden mit dem Neustart.
 
 **⚠️ Nach dem Wiederherstellen einer älteren Sicherung können endgültig gelöschte Fälle wieder
 da sein. Vor der Nutzung erneut löschen.**
@@ -379,7 +437,4 @@ docker compose up -d          # baut & startet FEE-Agent
   Archiv und Volltextsuche.
 - **beA:** beA-Client auf dem NAS legt in `./bea-inbox` ab → in der GUI
   „Posteingang importieren".
-
-Hinweis Auth: Im Container prüft PAM gegen Container-User. Für reinen
-NAS-Betrieb: Nutzer im Container anlegen (`useradd`) oder lokal ohne
-Docker mit PC-Konten (Standard-Installation).
+- **Ersten Admin anlegen:** siehe [Konten und Passwörter](#konten-und-passwörter).

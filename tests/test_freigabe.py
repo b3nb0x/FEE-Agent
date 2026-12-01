@@ -44,13 +44,12 @@ def _roh(slug="tf"):
 
 
 @pytest.fixture()
-def anna(client, monkeypatch):
-    import feeagent.auth as auth
+def anna(client):
+    from conftest import konto
     from feeagent import server
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    konto("anna")
     c = TestClient(server.app, client=("10.0.0.91", 5))
-    assert c.post("/api/login", json={"username": "anna", "password": "x"}).status_code == 200
+    assert c.post("/api/login", json={"username": "anna", "password": "test"}).status_code == 200
     return c
 
 
@@ -100,9 +99,16 @@ def test_letzter_admin_auch_bei_gleichzeitigen_aenderungen(client, monkeypatch, 
                             else auth.set_role(name, "nutzer"))
         except auth.LetzterAdmin:
             ergebnis.append("letzter")
-    echt = db.save_users
-    # Langsames Speichern: Ohne gemeinsame Sperre sähen beide noch zwei Admins
-    monkeypatch.setattr(db, "save_users", lambda u: (threading.Event().wait(0.2), echt(u)))
+    echt, beide = db._letzter_admin, threading.Barrier(2)
+
+    def pruefung(c, name):
+        letzter = echt(c, name)
+        try:
+            beide.wait(0.5)  # ohne Transaktion sähen hier beide noch zwei Admins
+        except threading.BrokenBarrierError:
+            pass
+        return letzter
+    monkeypatch.setattr(db, "_letzter_admin", pruefung)
     faeden = [threading.Thread(target=lauf, args=(n,)) for n in ("b3n", "zwei")]
     for f in faeden:
         f.start()

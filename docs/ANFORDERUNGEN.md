@@ -66,7 +66,11 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
 | S0 | Alle Nutzer sehen alle Fälle. Nur Admins löschen Zeiten, geben sie frei und lesen das Protokoll (auch je Fall) | test_datenschutz, test_runde2 |
-| S1 | Anmeldung mit freigegebenem PC-Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; der letzte Admin bleibt immer erhalten; Entzug wirkt sofort und löscht die Sitzungen | test_api, test_regression, test_sicherheit, test_freigabe |
+| S1 | Anmeldung mit eigenem Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; der letzte Admin mit Passwort bleibt immer erhalten; Entzug wirkt sofort und beendet die Sitzungen | test_konten, test_api, test_regression, test_sicherheit, test_freigabe |
+| S15 | Passwörter nur als scrypt-Hash mit Salt, 12 bis 128 Zeichen, höchstens zwei Berechnungen gleichzeitig. Unbekannte Konten rechnen gleich viel. Nie in Antworten, Fehlern, Export oder Protokoll | test_konten |
+| S16 | Ersten Admin nur per Befehl auf dem Server anlegen oder zurücksetzen, auch im Betrieb; Passwort nur verdeckt | test_konten; **offen:** im Container |
+| S17 | Startpasswort einmal zeigen; bis zum eigenen Passwort sperrt der Server alle anderen Wege. Neues Passwort beendet alle anderen Sitzungen, auch bei gleichzeitigen Änderungen | test_konten |
+| S18 | Update behält Nutzer und Rollen ohne Passwort. Nach Rückkehr und erneutem Update erbt kein anderes oder neues Konto ein Passwort | test_konten (mit Version 913ee84) |
 | S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
 | S3 | Schreibende Anfragen fremder Webseiten abweisen; Größengrenzen für die tatsächlich empfangenen Bytes (Anmeldung und Anfrage: 64 KB); nur erlaubte Netze | test_runde2, test_regression, test_sicherheit |
 | S4 | Im Netzwerk HTTPS, unverschlüsselt nur auf diesem Rechner (wenn Zertifikat eingerichtet) | test_runde3 |

@@ -6,6 +6,7 @@ import archiv from './seiten/archiv.js';
 import faelle from './seiten/faelle.js';
 import fall from './seiten/fall.js';
 import fristen from './seiten/fristen.js';
+import passwort from './seiten/passwort.js';
 import suche from './seiten/suche.js';
 import verwaltung from './seiten/verwaltung.js';
 import werkzeuge from './seiten/werkzeuge.js';
@@ -16,6 +17,7 @@ const SEITEN = {
   fall: [fall, ''],
   fristen: [fristen, 'Fristen'],
   suche: [suche, ''],
+  passwort: [() => passwort({ fertig: passwortGeaendert }), ''],
   werkzeuge: [werkzeuge, 'Werkzeuge'],
   archiv: [archiv, 'Archiv', true],
   verwaltung: [verwaltung, 'Verwaltung', true],
@@ -40,13 +42,16 @@ function zeigeKopf(aktiv) {
     }, h('input', { name: 'q', type: 'search', placeholder: 'Alle Fälle durchsuchen',
       'aria-label': 'Alle Fälle durchsuchen' })),
     h('span', { class: 'leise' }, `${zustand.nutzer.user} (${zustand.nutzer.role})`),
-    knopf('Abmelden', async () => {
-      if (entwuerfe.size && !await frage('Abmelden',
-        'Es gibt nicht gespeicherte Texte. Sie gehen verloren.', 'Trotzdem abmelden')) return;
-      entwuerfe.clear();
-      await senden('/api/logout');
-      location.reload();  // auch im Arbeitsspeicher nichts zurücklassen
-    }));
+    h('a', { href: '#/passwort', 'aria-current': aktiv === 'passwort' && 'page' }, 'Passwort ändern'),
+    knopf('Abmelden', abmelden));
+}
+
+async function abmelden() {
+  if (entwuerfe.size && !await frage('Abmelden',
+    'Es gibt nicht gespeicherte Texte. Sie gehen verloren.', 'Trotzdem abmelden')) return;
+  entwuerfe.clear();
+  await senden('/api/logout');
+  location.reload();  // auch im Arbeitsspeicher nichts zurücklassen
 }
 
 function setzeWarnung(texte) {
@@ -57,7 +62,7 @@ function setzeWarnung(texte) {
 
 // Auf jeder Seite, aber nur für Admins. Liest nur den gespeicherten Stand, nie das NAS.
 function pruefeSicherung(signal) {
-  if (!istAdmin()) { setzeWarnung([]); return; }
+  if (!istAdmin() || zustand.nutzer.startpasswort) { setzeWarnung([]); return; }
   lesen('/api/sicherung/status', signal).then(s => setzeWarnung(s.warnungen), () => {});
 }
 
@@ -69,10 +74,11 @@ async function zeige() {
   document.title = 'FEE-Agent';  // nie den Namen des vorigen Falls stehen lassen
   inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
   pruefeSicherung(a.signal);
-  if (!zustand.nutzer) {
+  if (!zustand.nutzer || zustand.nutzer.startpasswort) {
     kopf.hidden = true;
     kopf.replaceChildren();
-    inhalt.replaceChildren(anmeldung(angemeldet));
+    inhalt.replaceChildren(zustand.nutzer ? passwort({ fertig: angemeldet, abmelden }) : anmeldung(angemeldet));
+    inhalt.querySelector('[autofocus]').focus();  // autofocus wirkt nur beim ersten Laden
     return;
   }
   let teile;
@@ -106,6 +112,11 @@ function angemeldet(nutzer) {
   letzterNutzer = nutzer.user;
   zustand.nutzer = nutzer;
   zeige();
+}
+
+function passwortGeaendert(nutzer) {
+  angemeldet(nutzer);
+  location.hash = '#/faelle';
 }
 
 zustand.abgemeldet = () => {

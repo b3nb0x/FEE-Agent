@@ -221,14 +221,14 @@ def test_parallele_anmeldungen_hoechstens_fuenf(test_env, monkeypatch):
     import feeagent.auth as auth
     aufrufe, alle_fuenf = [], threading.Barrier(5)
 
-    def pam(u, p):
-        aufrufe.append(u)
+    def pruefung(p, gespeichert):
+        aufrufe.append(p)
         try:
-            alle_fuenf.wait(3)  # klappt nur, wenn PAM ohne Sperre läuft
+            alle_fuenf.wait(3)  # klappt nur, wenn die Prüfung ohne Sperre läuft
         except threading.BrokenBarrierError:
             pass
         return False
-    monkeypatch.setattr(auth, "pam_check", pam)
+    monkeypatch.setattr(auth, "_passwort_ok", pruefung)
     faeden = [threading.Thread(target=auth.login, args=("b3n", "falsch", "10.0.0.70"))
               for _ in range(12)]
     for f in faeden:
@@ -255,25 +255,24 @@ def test_erfolg_und_abgelaufene_sperre_setzen_zurueck(test_env, monkeypatch):
     assert auth.login("b3n", "test", "ip")
 
 
-def test_pam_fehler_zaehlt_als_fehlversuch(test_env, monkeypatch):
+def test_fehler_bei_der_pruefung_zaehlt_als_fehlversuch(test_env, monkeypatch):
     import feeagent.auth as auth
 
-    def kaputt(u, p):
-        raise OSError("PAM kaputt")
-    monkeypatch.setattr(auth, "pam_check", kaputt)
+    def kaputt(p, gespeichert):
+        raise OSError("kaputt")
+    monkeypatch.setattr(auth, "_passwort_ok", kaputt)
     for _ in range(5):
         with pytest.raises(OSError):
             auth.login("b3n", "test", "ip")
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
+    monkeypatch.setattr(auth, "_passwort_ok", lambda p, gespeichert: True)
     assert auth.login("b3n", "test", "ip") is None
 
 
-def test_entfernen_loescht_sitzungen(client, monkeypatch):
-    import feeagent.auth as auth
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+def test_entfernen_loescht_sitzungen(client):
+    from conftest import konto
+    konto("anna")
     anna = _gast()
-    assert anna.post("/api/login", json={"username": "anna", "password": "x"}).status_code == 200
+    assert anna.post("/api/login", json={"username": "anna", "password": "test"}).status_code == 200
     client.post("/api/users/remove", json={"username": "anna", "role": ""})
     client.post("/api/users", json={"username": "anna", "role": "admin"})
     assert anna.get("/api/me").status_code == 401
@@ -283,7 +282,7 @@ def test_entfernen_loescht_sitzungen(client, monkeypatch):
 def test_entfernen_waehrend_der_anmeldung(client, monkeypatch):
     import feeagent.auth as auth
     auth.register("anna", "nutzer")
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: auth.remove(u))
+    monkeypatch.setattr(auth, "_passwort_ok", lambda p, gespeichert: auth.remove("anna"))
     assert auth.login("anna", "x", "ip") is None
     assert "anna" not in [s["user"] for s in auth.SESSIONS.values()]
 
@@ -457,20 +456,18 @@ def test_archivierung_waehrend_start(client, monkeypatch):
 
 # ---------------------------------------------------------------- Einstellungen
 
-def test_unbekannte_einstellungen_bleiben_geheim(client, monkeypatch):
-    import feeagent.auth as auth
+def test_unbekannte_einstellungen_bleiben_geheim(client):
     import feeagent.db as db
-    from conftest import KANZLEI
+    from conftest import KANZLEI, konto
     erwartet = {"endpoint": "http://localhost/v1", "model": "m", "stundensatz": "120,50",
                 "api_key": "SCHLUESSEL", "cloud_endpoint": "https://api.example/v1",
                 "cloud_model": "c", "cloud_api_key": "CLOUD-SCHLUESSEL"}
     assert client.post("/api/settings", json=erwartet).status_code == 200
     client.put("/api/kanzlei", json=KANZLEI)
     db.set_settings({"smtp_passwort": "STRENG-GEHEIM"})
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    konto("anna")
     anna = _gast()
-    anna.post("/api/login", json={"username": "anna", "password": "x"})
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
     assert client.get("/api/settings").json() == erwartet
     assert anna.get("/api/settings").json() == {**erwartet, "api_key": "", "cloud_api_key": ""}
     export = client.get("/api/export")

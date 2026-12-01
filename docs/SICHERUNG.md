@@ -249,7 +249,7 @@ cd /PFAD/ZU/FEE-Agent
 python3 -m feeagent.sicherung --pruefen /PFAD/ZU/probe/sicherung.zip
 ```
 
-(Entschlüsseln und `--pruefen` getestet, Letzteres auch ohne FastAPI und PAM.) Erwartet:
+(Entschlüsseln und `--pruefen` getestet, Letzteres auch ohne FastAPI.) Erwartet:
 „Prüfung bestanden" mit dem richtigen Datum und einer plausiblen Anzahl von Dateien. Der Befehl
 entpackt die Daten vorübergehend neben der ZIP-Datei. Er verändert weder eine Datenbank noch
 Einstellungen oder Fälle.
@@ -286,7 +286,9 @@ Lösche den temporären Ordner danach und schließe das Terminal. Notiere Datum 
 4. Stelle sie auf einem sauberen Rechner wieder her, wie in der README unter „Sicherung
    und Wiederherstellung" beschrieben. Setze `FEE_BACKUP_EXTERN` dabei **noch nicht**.
 5. **Gelöschte Fälle können wieder da sein.** Lösche sie vor der Nutzung erneut. Alle
-   Cloud-Freigaben sind widerrufen. Prüfe auch den Datenschutzhinweis und die Nutzer.
+   Cloud-Freigaben sind widerrufen. Prüfe auch den Datenschutzhinweis.
+   **Konten, Rollen und Passwörter gelten wieder wie in der Sicherung.** Prüfe alle Konten und setze
+   Passwörter zurück (README, „Konten und Passwörter"), nach einem Angriff alle.
 6. Die Automatik ist nach dem Wiederherstellen aus. **Ausnahme:** reine Dateikopien der Datenbank
    und Sicherungen, die eine ältere Version erstellt hat (Abschnitt 10). Dort zuerst ausschalten
    und alle Cloud-Freigaben prüfen. Prüfe Schlüssel und Ziel. Setze erst dann `FEE_BACKUP_EXTERN`,

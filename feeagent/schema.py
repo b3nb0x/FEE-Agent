@@ -5,6 +5,14 @@ CREATE TABLE IF NOT EXISTS settings(
     key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(
     name TEXT PRIMARY KEY, role TEXT NOT NULL);
+-- Eigene Tabelle, denn ältere Versionen schreiben users mit genau zwei Werten.
+-- start: 1 = Startpasswort, das der Nutzer erst ersetzen muss
+CREATE TABLE IF NOT EXISTS passwoerter(
+    name TEXT PRIMARY KEY, hash TEXT NOT NULL, start INTEGER NOT NULL);
+-- Gilt auch für ältere Versionen: Sie löschen bei jeder Änderung alle Nutzer und schreiben
+-- sie neu. Dann sind alle Passwörter weg. Sonst könnte ein neues Konto ein altes erben.
+CREATE TRIGGER IF NOT EXISTS nutzer_geloescht AFTER DELETE ON users
+    BEGIN DELETE FROM passwoerter WHERE name=OLD.name; END;
 CREATE TABLE IF NOT EXISTS memory(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     mandate TEXT NOT NULL, t REAL, typ TEXT,

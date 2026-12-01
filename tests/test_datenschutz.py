@@ -20,13 +20,12 @@ def _gast(ip="10.0.0.80"):
 
 
 @pytest.fixture()
-def anna(client, monkeypatch):
+def anna(client):
     """Angemeldete Nutzerin ohne Admin-Rechte."""
-    import feeagent.auth as auth
-    monkeypatch.setattr(auth, "pam_check", lambda u, p: True)
-    client.post("/api/users", json={"username": "anna", "role": "nutzer"})
+    from conftest import konto
+    konto("anna")
     c = _gast("10.0.0.81")
-    assert c.post("/api/login", json={"username": "anna", "password": "x"}).status_code == 200
+    assert c.post("/api/login", json={"username": "anna", "password": "test"}).status_code == 200
     return c
 
 
@@ -75,19 +74,23 @@ def test_entfernter_nutzer_kommt_nicht_zurueck(client, monkeypatch, aktion):
     import feeagent.auth as auth
     import feeagent.db as db
     auth.register("anna", "nutzer")
-    echt, faeden = db.load_users, []
+    echt, faeden = db.conn, []
 
-    def load_users():
-        stand = echt()
-        if not faeden:  # zwischen Laden und Speichern entfernt jemand anna
+    def anweisung(sql):
+        if not faeden and re.match("(INSERT|UPDATE|DELETE).* users", sql):
+            # direkt vor dem Schreiben entfernt jemand anna
             faeden.append(threading.Thread(target=auth.remove, args=("anna",)))
             faeden[0].start()
             faeden[0].join(0.5)
-        return stand
-    monkeypatch.setattr(db, "load_users", load_users)
+
+    def conn():
+        c = echt()
+        c.set_trace_callback(anweisung)
+        return c
+    monkeypatch.setattr(db, "conn", conn)
     assert getattr(auth, aktion[0])(*aktion[1:])
     faeden[0].join(10)
-    assert not faeden[0].is_alive() and "anna" not in echt()
+    assert not faeden[0].is_alive() and "anna" not in db.load_users()
 
 
 # ---------------------------------------------------------------- Aus, bis freigegeben
