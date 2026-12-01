@@ -9,7 +9,7 @@ _TMP = tempfile.TemporaryDirectory(prefix="fee-test-")
 os.environ["HOME"] = _TMP.name
 os.environ["FEE_DB_PATH"] = _TMP.name + "/feeagent.db"
 os.environ["FEE_MANDATE_DIR"] = _TMP.name + "/mandate"
-os.environ["FEE_HOST_IP"] = "10.0.0.119"  # unabhängig vom Netz des Rechners
+os.environ["FEE_HOST_IP"] = "10.0.0.2"  # unabhängig vom Netz des Rechners
 
 import pytest
 

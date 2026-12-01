@@ -68,7 +68,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S0 | Alle Nutzer sehen alle Fälle. Nur Admins löschen Zeiten, geben sie frei und lesen das Protokoll (auch je Fall) | test_datenschutz, test_runde2 |
 | S1 | Anmeldung mit eigenem Konto, Rollen, Sperre nach 5 Versuchen (auch parallel), 12-Stunden-Sitzung; der letzte Admin mit Passwort bleibt immer erhalten; Entzug wirkt sofort und beendet die Sitzungen | test_konten, test_api, test_regression, test_sicherheit, test_freigabe |
 | S15 | Passwörter nur als scrypt-Hash mit Salt, 12 bis 128 Zeichen, höchstens zwei Berechnungen gleichzeitig. Unbekannte Konten rechnen gleich viel. Nie in Antworten, Fehlern, Export oder Protokoll | test_konten |
-| S16 | Ersten Admin nur per Befehl auf dem Server anlegen oder zurücksetzen, auch im Betrieb; Passwort nur verdeckt | test_konten; **offen:** im Container |
+| S16 | Ersten Admin nur per Befehl auf dem Server anlegen oder zurücksetzen, auch im Betrieb; Passwort nur verdeckt | test_konten; im Container von Hand geprüft |
 | S17 | Startpasswort einmal zeigen; bis zum eigenen Passwort sperrt der Server alle anderen Wege. Neues Passwort beendet alle anderen Sitzungen, auch bei gleichzeitigen Änderungen | test_konten |
 | S18 | Update behält Nutzer und Rollen ohne Passwort. Nach Rückkehr und erneutem Update erbt kein anderes oder neues Konto ein Passwort | test_konten (mit Version 913ee84) |
 | S2 | Kein Inline-Code im Browser (strenge CSP); Fremdinhalte nur als Text ausgeben | test_gui, test_runde2 |
@@ -83,6 +83,8 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S13 | Aufbewahrung 30 Tage, mindestens drei geprüfte; nur erfasste, unveränderte Dateien löschen, auch bei verstellter Uhr. **Offen:** Bestätigung der Fristen durch die Kanzlei | test_sicherung |
 | S14 | Nach dem Löschen eines Falls ohne Namen anzeigen, solange erfasste ältere Sicherungen bestehen | test_sicherung |
 | S8 | Datenbank nur für den Besitzer lesbar; bestehende Datenbanken werden ohne Datenverlust übernommen | test_regression, test_runde2, test_analysen |
+| S19 | `X-Forwarded-For` und `-Proto` nur von genau einer festgelegten Adresse glauben, ohne Proxy nie. Hinter dem Proxy gelten nur `FEE_TRUSTED_NETS`, nie das Docker-Gateway; Fehler sperren alles und werden beim Start gemeldet | test_proxy; **offen:** Adressen echter Geräte auf dem Kanzlei-Gerät |
+| S20 | Docker: nur Caddy im Netzwerk und nur mit HTTPS; alle Dienste ohne root, Capabilities und Schreibrechte außerhalb ihrer Volumes; getrennte Netze; Paperless ohne Internet und nicht veröffentlicht | von Hand geprüft; **offen:** Kanzlei-Gerät, ARM, gemeinsame Sicherung |
 | S9 | Tests berühren nie echte Daten | conftest |
 
 ## Bedienung

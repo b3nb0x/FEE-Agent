@@ -1,0 +1,29 @@
+{
+	admin off
+	persist_config off
+	# Eigene Umleitung unten: Die eingebaute kennt nur Port 443
+	auto_https disable_redirects
+	# Zertifikate nur von der eigenen CA, keine Abfragen im Internet (ACME, OCSP)
+	local_certs
+	skip_install_trust
+	ocsp_stapling off
+	# Für IP-Adressen nennt der Browser beim Verbindungsaufbau keinen Namen
+	default_sni {$FEE_ADRESSE}
+	http_port {$FEE_HTTP_PORT}
+	https_port {$FEE_HTTPS_PORT}
+	servers {
+		protocols h1 h2
+	}
+}
+
+http:// {
+	redir https://{$FEE_ADRESSE}:{$FEE_HTTPS_PORT}{uri}
+}
+
+https://{$FEE_ADRESSE} {
+	tls {$FEE_CADDY_TLS:internal}
+	# Ohne trusted_proxies ersetzt Caddy X-Forwarded-For, -Proto und -Host des Clients
+	reverse_proxy fee-agent:8765 {
+		header_up -Forwarded
+	}
+}

@@ -1,20 +1,149 @@
-# FEE-Agent only (Docker) – Mandate + DB im Volume ./data
+# FEE-Agent hinter Caddy (HTTPS), auf Wunsch mit Paperless. Anleitung: docs/INSTALLATION.md
+#
+#   Geräte → Caddy → FEE-Agent → Paperless → Valkey
+#
+# Jeder Pfeil ist ein eigenes Netz. Nur Caddy hat Ports im Netzwerk. „internal“ heißt: kein
+# Internet. Mit „isolated“ hat auch der Rechner selbst keine Adresse in diesem Netz.
+name: fee-kanzlei
+
+x-schutz: &schutz
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-intern: &intern
+  internal: true
+  enable_ipv6: false
+  driver_opts:
+    com.docker.network.bridge.gateway_mode_ipv4: isolated
+
 services:
-  fee-agent:
-    build: .
-    restart: unless-stopped
-    ports: ["8765:8765"]
-    volumes:
-      - ./data:/data
-      - ./bea-inbox:/bea-inbox
-      # Optional, automatische Sicherungen: erst docs/SICHERUNG.md lesen, NAS am Host
-      # einhängen, dann diese Zeilen und die Variable unten einkommentieren.
-      # - type: bind
-      #   source: /mnt/fee-sicherung
-      #   target: /sicherung
-      #   bind:
-      #     create_host_path: false
+  caddy:
+    <<: *schutz
+    build: docker/caddy
+    depends_on: [fee-agent]
     environment:
-      - FEE_MANDATE_DIR=/data/mandate
-      - FEE_HOST_IP=${FEE_HOST_IP:-}
-      # - FEE_BACKUP_EXTERN=/sicherung
+      FEE_ADRESSE: ${FEE_ADRESSE:?fehlt. Bitte in .env eintragen, siehe docs/INSTALLATION.md}
+      FEE_HTTP_PORT: ${FEE_HTTP_PORT:-80}
+      FEE_HTTPS_PORT: ${FEE_HTTPS_PORT:-443}
+      FEE_CADDY_TLS: ${FEE_CADDY_TLS:-internal}
+    # Nur IPv4: Bei IPv6 sähe Caddy statt der Geräte nur das Docker-Gateway
+    ports:
+      - {host_ip: "${FEE_LAN_IP:-0.0.0.0}", published: "${FEE_HTTP_PORT:-80}", target: "${FEE_HTTP_PORT:-80}"}
+      - {host_ip: "${FEE_LAN_IP:-0.0.0.0}", published: "${FEE_HTTPS_PORT:-443}", target: "${FEE_HTTPS_PORT:-443}"}
+    volumes: ["caddy-daten:/data/caddy"]
+    networks:
+      aussen: {}
+      front:
+        ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.18
+
+  fee-agent:
+    <<: *schutz
+    build: .
+    init: true  # räumt beendete LibreOffice-Prozesse auf
+    environment:
+      FEE_TRUSTED_NETS: ${FEE_TRUSTED_NETS:?fehlt. Bitte in .env eintragen, siehe docs/INSTALLATION.md}
+      FEE_PROXY_IP: ${FEE_DOCKER_PRAEFIX:-10.231.77}.18
+      FEE_GATEWAY_IP: ${FEE_DOCKER_PRAEFIX:-10.231.77}.1
+      FEE_BIND: ${FEE_DOCKER_PRAEFIX:-10.231.77}.19
+      # FEE_BACKUP_EXTERN: /sicherung
+    tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev,size=${FEE_TMP_GROESSE:-1g}"]
+    volumes:
+      - fee-daten:/data
+      # Ablage für den späteren Paperless-Zugang (noch leer)
+      - type: bind
+        source: ./geheimnisse/fee-agent
+        target: /geheimnisse
+        read_only: true
+        bind: {create_host_path: false}
+      # Optional, beA-Posteingang. Der Ordner muss Benutzer 1000 gehören.
+      # - {type: bind, source: ./bea-inbox, target: /bea-inbox, bind: {create_host_path: false}}
+      # Optional, automatische Sicherungen: erst docs/SICHERUNG.md lesen, NAS am Host
+      # einhängen (schreibbar für Benutzer 1000), dann diese Zeile und FEE_BACKUP_EXTERN
+      # oben einkommentieren.
+      # - {type: bind, source: /mnt/fee-sicherung, target: /sicherung, bind: {create_host_path: false}}
+    networks:
+      front:
+        ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.19
+      archiv: {}
+
+  paperless:
+    <<: *schutz
+    profiles: [paperless]
+    build: docker/paperless
+    user: "1000:1000"
+    depends_on: [valkey]
+    environment:
+      S6_READ_ONLY_ROOT: "1"
+      HOME: /tmp
+      PAPERLESS_REDIS: redis://valkey:6379
+      PAPERLESS_DBENGINE: sqlite
+      PAPERLESS_ALLOWED_HOSTS: paperless
+      PAPERLESS_OCR_LANGUAGE: deu
+      PAPERLESS_TIME_ZONE: Europe/Berlin
+      PAPERLESS_ENABLE_UPDATE_CHECK: "false"
+      PAPERLESS_EMAIL_TASK_CRON: disable
+      PAPERLESS_AI_ENABLED: "false"
+      PAPERLESS_CONSUMER_DISABLE: "true"  # kein Eingangsordner, später nur über die API
+      # PAPERLESS_CONSUMER_DELETE_DUPLICATES bleibt aus: Dieselbe Datei kann in zwei
+      # Fällen liegen und braucht dann zwei Kopien.
+      PAPERLESS_SECRET_KEY_FILE: /run/secrets/paperless-schluessel
+      PAPERLESS_ADMIN_USER: fee-admin
+      PAPERLESS_ADMIN_PASSWORD_FILE: /run/secrets/paperless-admin
+    secrets: [paperless-schluessel, paperless-admin]
+    tmpfs:
+      - /run:mode=755,uid=1000,gid=1000,exec,nosuid,nodev,size=64m
+      - /tmp:mode=1777,nosuid,nodev,size=${FEE_TMP_GROESSE:-1g}
+      # Unbenutzt. Sonst legt das Abbild dafür bei jedem Neuerstellen namenlose Volumes an.
+      - /usr/src/paperless/consume:mode=700,uid=1000,gid=1000,noexec,nosuid,nodev,size=1m
+      - /usr/src/paperless/export:mode=700,uid=1000,gid=1000,noexec,nosuid,nodev,size=1m
+    volumes:
+      - paperless-daten:/usr/src/paperless/data
+      - paperless-dokumente:/usr/src/paperless/media
+    networks: [archiv, warteschlange]
+
+  valkey:
+    <<: *schutz
+    profiles: [paperless]
+    image: valkey/valkey:9-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    user: "999:1000"
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 60s
+    volumes: ["valkey-daten:/data"]
+    networks: [warteschlange]
+
+networks:
+  aussen:
+    enable_ipv6: false
+    driver_opts:
+      # Caddy braucht kein Internet: Antworten von dort kommen so nicht zurück
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config:
+        - subnet: ${FEE_DOCKER_PRAEFIX:-10.231.77}.0/28
+          gateway: ${FEE_DOCKER_PRAEFIX:-10.231.77}.1
+  front:
+    <<: *intern
+    ipam:
+      config:
+        - subnet: ${FEE_DOCKER_PRAEFIX:-10.231.77}.16/28
+  archiv: *intern
+  warteschlange: *intern
+
+volumes:
+  caddy-daten:
+  fee-daten:
+  paperless-daten:
+  paperless-dokumente:
+  valkey-daten:
+
+secrets:
+  paperless-schluessel:
+    file: ./geheimnisse/paperless/schluessel
+  paperless-admin:
+    file: ./geheimnisse/paperless/admin-passwort

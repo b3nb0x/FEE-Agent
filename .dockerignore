@@ -1,10 +1,8 @@
-# Mandatsdaten nie in den Docker-Build-Kontext
-.git
-.venv
-data
-paperless
-paperless-consume
-bea-inbox
-redis
-ollama
-*.log
+# Erlaubnisliste: Alles ist ausgeschlossen, auch Mandatsdaten, .env und geheimnisse/
+*
+!docker/anforderungen.txt
+!feeagent/**/*.py
+!web/**/*.html
+!web/**/*.js
+!web/**/*.css
+!subagents/**/*.md

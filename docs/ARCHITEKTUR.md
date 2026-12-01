@@ -77,4 +77,37 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
     den Bildpunkten neu aufbaut.
 16. **Neue Tabellen mit Falldaten** auch in den Trigger `fall_geloescht` und in
     `altdaten_entfernen()` aufnehmen: Ältere Versionen löschen sie nicht mit.
-17. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+17. **Geräteadresse:** Jeder Start in `server.py` nutzt `_proxy()`, denn uvicorn glaubt sonst
+    jedem lokalen Programm. `FEE_PROXY_IP` ist genau eine Adresse. Ist sie gesetzt, gelten nur die
+    Regeln aus `netconfig.proxy_regeln()`, und jeder Fehler darin sperrt alles.
+18. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+
+## Docker
+
+Anleitung: [INSTALLATION.md](INSTALLATION.md).
+
+| Netz | Teilnehmer | Nach außen |
+|---|---|---|
+| `aussen` | Caddy | Ports im Kanzleinetz, nur IPv4. Kein Internet, weil Docker die Absender nicht umschreibt (kein Masquerading). Namensauflösung und Dienste auf dem Server bleiben erreichbar |
+| `front` | Caddy, FEE-Agent | nein |
+| `archiv` | FEE-Agent, Paperless | nein |
+| `warteschlange` | Paperless, Valkey | nein |
+| `ki` (nur mit `docker-compose.ki.yml`) | FEE-Agent | ja, unbeschränkt |
+
+- **Interne Netze** sind `internal` und `isolated`: Auch der Server selbst hat dort keine
+  IP-Adresse. Innerhalb eines Netzes erreichen sich die Teilnehmer in beide Richtungen.
+- **Feste Adressen** in `front`: FEE-Agent glaubt genau der Adresse von Caddy und lauscht
+  nur auf seiner eigenen Adresse dort. Paperless kommt deshalb nicht an FEE-Agent heran. Das
+  Docker-Gateway von `aussen` ist immer gesperrt (`FEE_GATEWAY_IP`).
+- **Ohne Compose** startet das Abbild nicht, denn `FEE_PROXY_IP` ist darin leer. Sonst ginge die
+  Anmeldung unverschlüsselt durchs Netz.
+- **Rechte:** Alle Dienste laufen ohne root (Valkey als 999, sonst 1000), ohne Capabilities, mit
+  `no-new-privileges` und schreibgeschützt. Sie schreiben nur in ihre Volumes und in tmpfs. Neue
+  Volumes übernehmen die Rechte aus dem Abbild. Der Docker-Socket ist nirgends eingebunden.
+- **Geheimnisse:** `docker/einrichten.sh` legt sie mit Rechten 0600 an, nie im Abbild oder in
+  `.env`. Paperless bekommt sie als Dateien. Beim Start legt es sie auch im Arbeitsspeicher ab
+  (tmpfs `/run`) und übergibt sie seinen Prozessen als Umgebungsvariablen. Wer auf dem Server
+  root ist oder Docker steuern darf, kann sie lesen. `geheimnisse/fee-agent/` ist noch
+  leer. Dort liegt später der Zugang zu Paperless, getrennt von dessen Admin-Passwort.
+- **Paperless** hat keinen gemeinsamen Ordner mit FEE-Agent. Der Plugin-Ordner
+  `docker/paperless/` steht wegen der GPL für sich.

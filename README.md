@@ -36,6 +36,9 @@ Dann im Browser öffnen: **http://localhost:8765**
 `run.sh` legt beim ersten Start eine virtuelle Python-Umgebung an und installiert FastAPI/uvicorn.
 Vor der ersten Anmeldung den [ersten Admin anlegen](#konten-und-passwörter).
 
+**Mit Docker** (HTTPS, auf Wunsch mit Paperless): [docs/INSTALLATION.md](docs/INSTALLATION.md).
+**⚠️ Noch keine Freigabe für echte Mandate, die gemeinsame Sicherung folgt.**
+
 **Modell einbinden** (Seite „Verwaltung"). Lokale Modelle und Cloud-Modelle haben getrennte
 Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freigeben):
 
@@ -122,11 +125,12 @@ Apache License 2.0 (siehe `LICENSE`)
 
 - **Zugriff:** nur mit eigenen [Konten und Passwörtern](#konten-und-passwörter). Sitzungen
   enden nach 12 Stunden.
-- **Erlaubte Netze:** das eigene /24-Netz, dazu (wegen Docker) **immer** `172.16.0.0/12` und
+- **Erlaubte Netze ohne Docker:** das eigene /24-Netz, dazu (wegen Docker) **immer** `172.16.0.0/12` und
   `192.168.0.0/16`. Das können auch Gäste-, VPN- oder Geräte-Netze sein: dort per Firewall
-  sperren. Weitere Netze lassen sich mit `FEE_TRUSTED_NETS` ergänzen, z. B. `10.20.0.0/24`. In
-  Docker sieht FEE-Agent oft nur die Docker-Adresse. Dann schützt dieser Filter kaum, und
-  Docker kann Firewall-Regeln (z. B. ufw) umgehen. Den Port dort nur an die nötige Adresse binden.
+  sperren. Weitere Netze lassen sich mit `FEE_TRUSTED_NETS` ergänzen, z. B. `10.20.0.0/24`.
+- **Erlaubte Netze mit Docker:** nur `FEE_TRUSTED_NETS`. Fehlt der Wert oder ist er falsch, ist
+  alles gesperrt. Auf jedem neuen Gerät die
+  [Adressen prüfen](docs/INSTALLATION.md#adressen-der-geräte-prüfen-pflicht).
 - **Nur dieser Rechner:** `FEE_BIND=127.0.0.1 ./run.sh` sperrt den direkten
   Netzwerkzugriff (nicht im Container verwenden).
 - **HTTPS im Netzwerk:** `./tls.sh <LAN-IP>` erzeugt ein selbstsigniertes Zertifikat
@@ -136,20 +140,21 @@ Apache License 2.0 (siehe `LICENSE`)
   ersten Aufruf auf jedem Gerät den SHA-256-Fingerabdruck mit der Ausgabe von
   `tls.sh` vergleichen. Weicht er ab: nicht anmelden. `key.pem` nie weitergeben. Bei
   neuer IP oder vor Ablauf `tls.sh` erneut ausführen und FEE-Agent neu starten.
-- **Ohne diese Einstellung kein HTTPS:** Passwörter laufen unverschlüsselt durchs
-  Netz. Das gilt auch für die mitgelieferte Docker-Konfiguration; dort einen
-  HTTPS-Reverse-Proxy oder ein VPN vorschalten. Hinter
-  Proxy oder Docker-NAT sieht FEE-Agent nur deren IP: Netzsperre und
-  Login-Sperre müssen dort zusätzlich eingerichtet werden (Firewall). Ein Proxy
-  muss den ursprünglichen `Host`-Header (mit Port) weitergeben, sonst werden
-  Änderungen als fremde Herkunft abgelehnt.
+- **Ohne diese Einstellung kein HTTPS** (außer mit Docker): Passwörter laufen unverschlüsselt
+  durchs Netz.
+- **Eigener Proxy ohne Docker:** `X-Forwarded-For` und `X-Forwarded-Proto` gelten nur von der
+  einen Adresse in `FEE_PROXY_IP`, sonst nie, auch nicht von diesem Rechner. Ohne diese
+  Angabe sieht FEE-Agent nur die Adresse des Proxys, und ein Proxy auf diesem Rechner
+  (`127.0.0.1`) ist immer erlaubt. Mit der Angabe gelten nur noch die Netze aus
+  `FEE_TRUSTED_NETS`, und auch `localhost` ist gesperrt. **`127.0.0.1` nur eintragen, wenn
+  sonst niemand Programme auf diesem Rechner startet.** Der Proxy muss beide Angaben selbst
+  setzen, Werte des Clients verwerfen und den `Host`-Header (mit Port) weitergeben.
 - **Cloud-Modelle** erhalten Mandatsinhalte. Vorher Berufsgeheimnis (§ 203 StGB,
   § 43e BRAO) und Datenschutz klären oder ein lokales Modell verwenden. Sie sind nur mit einer
   Freigabe des Falls nutzbar, dazu kommt eine Bestätigung vor jeder Analyse. Als lokal gelten nur `localhost` und
   private IP-Adressen (z. B. `192.168.1.5`). Andere Namen gelten als extern, außer sie
   stehen genau so in `FEE_LOKALE_HOSTS` (kommagetrennt, Standard leer). Dort nur Namen
-  eintragen, die sicher im eigenen Netz bleiben. `docker-compose.full.yml` trägt `ollama`
-  ein, eigene Compose-Dateien müssen das selbst tun. Umleitungen des Endpoints werden
+  eintragen, die sicher im eigenen Netz bleiben. Umleitungen des Endpoints werden
   abgelehnt, Proxy-Einstellungen gelten nur für externe Endpoints. Leitet ein lokaler
   Dienst selbst an die Cloud weiter, wird das nicht erkannt.
 - **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet,
@@ -411,30 +416,9 @@ offizielle beA-Client benötigt. FEE-Agent übernimmt die Kanzlei-Seite:
   „Posteingang importieren" liest sie als Dokumente ein (inkl. automatischer
   Fristen- und Aktenzeichen-Erkennung).
 
-## NAS-Betrieb (selbstbestimmt, ohne Cloud) + Paperless-ngx
+## Docker und NAS
 
-Alles läuft als Container auf dem NAS – Daten bleiben im Volume `./data`:
-
-```bash
-docker compose up -d          # baut & startet FEE-Agent
-# GUI: http://<NAS-IP>:8765
-```
-
-- Mandate liegen in `./data/mandate`, die SQLite-DB in `./data/config/feeagent.db`
-  (`FEE_DB_PATH`)
-- **⚠️ Update von älteren Versionen:** Die DB lag bisher *im Container* und geht
-  beim Neuerstellen verloren. Vor dem Update, solange der alte Container noch existiert:
-  ```bash
-  docker compose stop fee-agent
-  mkdir -p data/config
-  docker compose cp fee-agent:/root/.config/fee-agent/. data/config/
-  ls -l data/config/feeagent.db   # erst weitermachen, wenn die Datei da ist
-  docker compose up -d --build
-  ```
-- **Paperless-ngx dazu:** `docker compose -f docker-compose.full.yml up -d`
-  verwenden. FEE-Agent kann Dokumente per
-  „an Paperless senden" in den Consume-Ordner legen; Paperless macht OCR,
-  Archiv und Volltextsuche.
-- **beA:** beA-Client auf dem NAS legt in `./bea-inbox` ab → in der GUI
-  „Posteingang importieren".
-- **Ersten Admin anlegen:** siehe [Konten und Passwörter](#konten-und-passwörter).
+[docs/INSTALLATION.md](docs/INSTALLATION.md) beschreibt Installation, Zertifikat, Update und
+Rückweg. **Wer die alten Compose-Dateien nutzt, liest vor dem Update den Abschnitt
+[Umstieg](docs/INSTALLATION.md#umstieg-von-den-alten-compose-dateien).** Dabei wird nichts
+gelöscht, und das alte Paperless bleibt auf seiner Version. Ollama ist nicht mehr enthalten.

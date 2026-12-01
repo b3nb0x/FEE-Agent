@@ -1,0 +1,11 @@
+# Nur nötig, wenn FEE-Agent ein KI-Modell auf einem anderen Rechner oder in der Cloud nutzt.
+# ⚠️ FEE-Agent erreicht dann auch das Internet, das Kanzleinetz und diesen Rechner.
+# Einschalten: siehe docs/INSTALLATION.md
+services:
+  fee-agent:
+    networks:
+      ki: {}
+
+networks:
+  ki:
+    enable_ipv6: false

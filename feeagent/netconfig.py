@@ -6,6 +6,9 @@ vertrauten Netzen zu. Default: erkanntes /24 + Docker-Bridge-Bereiche
 (172.16.0.0/12, 192.168.0.0/16 – Container-NAT-Adressen).
 Zusätzlich per Env: FEE_TRUSTED_NETS="10.0.0.0/24,192.168.1.0/24"
 (ohne Maske gilt /24).
+
+Hinter einem Proxy (FEE_PROXY_IP gesetzt, so immer in Docker) gilt das alles nicht:
+Dort sind nur die Netze aus FEE_TRUSTED_NETS erlaubt. Fehler darin sperren alles.
 """
 import ipaddress
 import os
@@ -43,6 +46,43 @@ def _trusted_nets(subnetz_ip: str) -> list:
             except ValueError:
                 pass  # ungültiger Eintrag gibt kein Netz frei
     return netze
+
+
+def proxy_adresse() -> str | None:
+    """Nur diesem Absender glaubt FEE-Agent X-Forwarded-*. None = Betrieb ohne Proxy.
+    Auch ein leerer Wert ist ein Fehler, sonst gälten still die offeneren Regeln."""
+    wert = os.environ.get("FEE_PROXY_IP")
+    if wert is None:
+        return None
+    try:
+        return str(ipaddress.ip_address(wert.strip()))
+    except ValueError:
+        raise ValueError("FEE_PROXY_IP muss genau eine IP-Adresse sein. "
+                         "In Docker nur mit docker compose starten.") from None
+
+
+def proxy_regeln() -> tuple:
+    """(erlaubte Netze, nie erlaubte Adressen) hinter dem Proxy. Jeder Fehler: ValueError.
+    Nur FEE_TRUSTED_NETS gilt. Ohne Maske ist dort genau eine Adresse gemeint."""
+    netze = []
+    for eintrag in filter(None, map(str.strip, os.environ.get("FEE_TRUSTED_NETS", "").split(","))):
+        try:
+            netze.append(ipaddress.ip_network(eintrag))
+        except ValueError:
+            raise ValueError(f"FEE_TRUSTED_NETS: „{eintrag}“ ist kein gültiges Netz. "
+                             "Richtig ist z. B. 192.168.1.0/24.") from None
+        if netze[-1].prefixlen == 0:
+            raise ValueError(f"FEE_TRUSTED_NETS: „{eintrag}“ würde alle Geräte zulassen.")
+    if not netze:
+        raise ValueError("FEE_TRUSTED_NETS ist leer.")
+    gesperrt = {ipaddress.ip_address(proxy_adresse())}
+    if "FEE_GATEWAY_IP" in os.environ:
+        try:
+            # Docker kann viele Geräte durch diese Adresse ersetzen: nie als ein Gerät zulassen
+            gesperrt.add(ipaddress.ip_address(os.environ["FEE_GATEWAY_IP"].strip()))
+        except ValueError:
+            raise ValueError("FEE_GATEWAY_IP muss genau eine IP-Adresse sein.") from None
+    return netze, gesperrt
 
 
 def lan_info() -> dict:
@@ -128,4 +168,10 @@ def client_allowed(client_ip: str, subnetz_ip: str) -> bool:
         ip = ipaddress.ip_address(client_ip)
     except ValueError:
         return False
+    if "FEE_PROXY_IP" in os.environ:
+        try:
+            netze, gesperrt = proxy_regeln()
+        except ValueError:  # server.py meldet den Grund beim Start
+            return False
+        return ip not in gesperrt and any(ip in n for n in netze)
     return ip.is_loopback or any(ip in n for n in _trusted_nets(subnetz_ip))

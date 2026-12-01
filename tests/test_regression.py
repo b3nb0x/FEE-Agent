@@ -203,10 +203,10 @@ def test_db_nur_fuer_besitzer_lesbar(client):
 def test_netzmasken(monkeypatch):
     from feeagent import netconfig as n
     monkeypatch.setenv("FEE_TRUSTED_NETS", "10.20.0.0/16, 10.30.0.5/32, kaputt")
-    assert n.client_allowed("10.20.99.1", "10.0.0.119")
-    assert n.client_allowed("10.30.0.5", "10.0.0.119")
-    assert not n.client_allowed("10.30.0.6", "10.0.0.119")
-    assert not n.client_allowed("unsinn", "10.0.0.119")
+    assert n.client_allowed("10.20.99.1", "10.0.0.2")
+    assert n.client_allowed("10.30.0.5", "10.0.0.2")
+    assert not n.client_allowed("10.30.0.6", "10.0.0.2")
+    assert not n.client_allowed("unsinn", "10.0.0.2")
 
 
 # ---------------------------------------------------------------- Mandate

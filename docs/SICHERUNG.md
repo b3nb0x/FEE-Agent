@@ -88,12 +88,13 @@ systemctl --user restart DIENST
 
 Ohne Dienst: `FEE_BACKUP_EXTERN=/mnt/fee-sicherung ./run.sh`.
 
-**Docker:** In der Compose-Datei die vorbereiteten Zeilen (Bind-Mount und `FEE_BACKUP_EXTERN`)
+**Docker:** In `docker-compose.yml` die vorbereiteten Zeilen (Bind-Mount und `FEE_BACKUP_EXTERN`)
 einkommentieren und `source` anpassen. `create_host_path: false` verhindert, dass Docker einen
 fehlenden Ordner anlegt. Hänge das NAS **vor** dem Container ein und erstelle den Container
 nach jedem neuen Einhängen mit `docker compose up -d --force-recreate fee-agent` neu. Sonst
-sieht er das NAS vielleicht nicht. Bei `docker-compose.full.yml` gehört jeweils
-`-f docker-compose.full.yml` dazu.
+sieht er das NAS vielleicht nicht. Im Container läuft FEE-Agent als Benutzer 1000: Er muss auf
+dem Ziel schreiben dürfen (beim Einhängen einstellen, nicht mit `chmod 777`). **Paperless, die
+Zertifikate von Caddy, `.env` und `geheimnisse/` sind noch nicht in der Sicherung.**
 
 ## 3. Schlüsselpaar auf dem Schlüsselgerät erzeugen
 

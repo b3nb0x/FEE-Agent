@@ -1,0 +1,62 @@
+diff --git a/src/paperless_ngx_erechnung/detection.py b/src/paperless_ngx_erechnung/detection.py
+index a3279b7..552e1f7 100644
+--- a/src/paperless_ngx_erechnung/detection.py
++++ b/src/paperless_ngx_erechnung/detection.py
+@@ -131,8 +131,13 @@ def pdf_has_zugferd_attachment_name(path: Path) -> bool:
+         return False
+ 
+ 
+-def validate_german_erechnung_xml(xml_bytes: bytes) -> None:
+-    """Strict validation. Raise ErechnungValidationError with a UI-safe reason."""
++def parse_invoice_xml(xml_bytes: bytes) -> etree._Element:
++    """Parse untrusted invoice XML and return its root element.
++
++    Rejects any DOCTYPE: rendering passes the original bytes to Saxon, which
++    loads external DTDs and expands their entities on its own (outbound
++    requests, local file reads). EN 16931 invoices never declare a DTD.
++    """
+     try:
+         root = etree.fromstring(xml_bytes, parser=_XML_PARSER)
+     except etree.XMLSyntaxError as exc:
+@@ -142,6 +147,16 @@ def validate_german_erechnung_xml(xml_bytes: bytes) -> None:
+         msg = f"XML parse error at line {line}, column {col}: {exc.msg}"
+         raise ErechnungValidationError(msg) from exc
+ 
++    if root.getroottree().docinfo.doctype:
++        msg = "XML with a DOCTYPE declaration is not accepted."
++        raise ErechnungValidationError(msg)
++    return root
++
++
++def validate_german_erechnung_xml(xml_bytes: bytes) -> None:
++    """Strict validation. Raise ErechnungValidationError with a UI-safe reason."""
++    root = parse_invoice_xml(xml_bytes)
++
+     if root.tag not in _XRECHNUNG_ROOT_TAGS:
+         msg = (
+             f"Unexpected XML root {_format_tag(root.tag)}; expected UBL "
+diff --git a/src/paperless_ngx_erechnung/rendering.py b/src/paperless_ngx_erechnung/rendering.py
+index 9f23a38..8f53ce5 100644
+--- a/src/paperless_ngx_erechnung/rendering.py
++++ b/src/paperless_ngx_erechnung/rendering.py
+@@ -37,7 +37,8 @@
+ import tempfile
+ from pathlib import Path
+ 
+-from lxml import etree
++from paperless_ngx_erechnung.detection import ErechnungValidationError
++from paperless_ngx_erechnung.detection import parse_invoice_xml
+ 
+ logger = logging.getLogger("paperless_ngx_erechnung.rendering")
+ 
+@@ -116,8 +117,8 @@ def render_xrechnung_to_pdf(xml_bytes: bytes, out_pdf: Path) -> None:
+ def _select_normalizer(xml_bytes: bytes) -> str:
+     """Return the stage-1 stylesheet filename for the given XML's root."""
+     try:
+-        root = etree.fromstring(xml_bytes)
+-    except etree.XMLSyntaxError as exc:
++        root = parse_invoice_xml(xml_bytes)
++    except ErechnungValidationError as exc:
+         msg = f"Could not parse invoice XML for rendering: {exc}"
+         raise RuntimeError(msg) from exc
+ 

@@ -1260,11 +1260,12 @@ def test_oberflaeche_verspricht_nur_geprueftes():
 
 
 def test_docker_bindet_nas_nur_auf_wunsch_ein():
-    for name in ("docker-compose.yml", "docker-compose.full.yml"):
-        zeilen = (REPO / name).read_text(encoding="utf-8").splitlines()
-        betroffen = [z for z in zeilen if "FEE_BACKUP_EXTERN" in z or "create_host_path" in z]
-        assert len(betroffen) == 2 and all(z.strip().startswith("#") for z in betroffen)
-        assert any("create_host_path: false" in z for z in betroffen)
+    zeilen = (REPO / "docker-compose.yml").read_text(encoding="utf-8").splitlines()
+    betroffen = [z for z in zeilen if "FEE_BACKUP_EXTERN" in z or "sicherung" in z.lower()]
+    assert sum("FEE_BACKUP_EXTERN: /sicherung" in z for z in betroffen) == 1
+    assert all(z.strip().startswith("#") for z in betroffen)
+    assert any("source: /mnt/fee-sicherung" in z and "create_host_path: false" in z
+               for z in betroffen)
     assert "gnupg" in (REPO / "Dockerfile").read_text(encoding="utf-8")
 
 

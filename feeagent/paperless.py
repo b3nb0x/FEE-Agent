@@ -15,8 +15,8 @@ CONSUME = Path(os.environ.get("PAPERLESS_CONSUME", "/paperless-consume"))
 def an_paperless_senden(src: Path) -> dict:
     """Original-Dokument an Paperless-ngx übergeben (Consume-Ordner)."""
     if not CONSUME.exists():
-        return {"ok": False, "fehler": f"Consume-Ordner fehlt: {CONSUME} "
-                                       "(Volume in docker-compose mounten)"}
+        return {"ok": False, "fehler": "Paperless ist noch nicht angebunden "
+                                       f"(der Ordner {CONSUME} fehlt)."}
     ziel = CONSUME / src.name
     shutil.copy2(src, ziel)
     return {"ok": True, "ziel": str(ziel)}
