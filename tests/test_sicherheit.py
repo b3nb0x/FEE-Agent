@@ -490,3 +490,10 @@ def test_anmeldung_hat_kleine_groessengrenze():
     r = c.post("/api/login", content=iter([koerper]),
                headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+def test_gesperrte_anmeldungen_fuellen_das_protokoll_nicht(test_env):
+    import feeagent.db as db
+    for _ in range(30):
+        assert test_env.post("/api/login", json={"username": "x", "password": "y"}).status_code == 401
+    assert sum(a["aktion"] == "login-fehlgeschlagen" for a in db.audit_liste()) == 5

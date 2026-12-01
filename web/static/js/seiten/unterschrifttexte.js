@@ -1,27 +1,35 @@
 // Texte für Unterschriften anlegen und freigeben (nur Admin)
-import { bereich, datum, dialog, feld, formular, frage, h, karte, knopf, melde, senden, tabelle } from '../kern.js';
+import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden, tabelle,
+  werte } from '../kern.js';
 import { ARTEN } from './fall/einwilligungen.js';
 
+const ENTWURF = '#unterschrifttext';  // „#" kommt in Kurznamen nicht vor
 const artName = art => Object.fromEntries(ARTEN)[art] || art;
 const volltext = text => h('pre', { tabindex: 0, role: 'region', 'aria-label': 'Text' }, text);
 
 export default async function unterschrifttexte({ lesen }) {
   let liste = async () => {};
-  const form = formular({}, async d => {
+  const entwurf = entwuerfe.get(ENTWURF) || {};
+  const merken = () => entwuerfe.set(ENTWURF, werte(form));
+  const form = formular({ oninput: merken }, async d => {
     const { id } = await senden('/api/unterschrift-texte', { art: d.art, titel: d.titel, text: d.text });
     melde(`Text ${id} gespeichert`);
-    form.reset();
+    if (JSON.stringify(werte(form)) === JSON.stringify(d)) {  // sonst wurde weitergeschrieben
+      entwuerfe.delete(ENTWURF);
+      form.elements.titel.value = form.elements.text.value = '';
+    }
     await liste();
   },
-  feld('Art', 'art', { optionen: ARTEN }),
-  feld('Titel', 'titel', { required: true, maxlength: 100 }),
+  feld('Art', 'art', { optionen: ARTEN, value: entwurf.art ?? ARTEN[0][0] }),
+  feld('Titel', 'titel', { required: true, maxlength: 100, value: entwurf.titel ?? '' }),
   feld('Text (bei Einwilligungen nur ein Zweck je Text)', 'text', { art: 'textarea', rows: 12, required: true,
-    maxlength: 50000 }),
+    maxlength: 50000, value: entwurf.text ?? '' }),
   h('div', { class: 'knoepfe' }, h('button', { type: 'submit' }, 'Als neuen Text speichern'),
     knopf('Vorlage laden', async () => {
       const el = form.elements;
       if (el.text.value && !await frage('Text ersetzen?', 'Der Text im Feld geht verloren.', 'Ersetzen')) return;
       el.text.value = (await lesen('/api/unterschrift-texte')).vorlagen[el.art.value];
+      merken();
     })));
 
   const texte = await bereich(async neu => {

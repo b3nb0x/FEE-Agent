@@ -958,7 +958,7 @@ def test_faellig_nachholen_und_warten(client, laeufe, erwartet):
     for status, alter in laeufe:
         _eintragen_lauf(status, alter)
     assert autosicherung.faellig() is False  # ausgeschaltet
-    db.autosicherung_aendern(lambda cfg: cfg.update(aktiv=True))
+    db.autosicherung_aendern(lambda cfg: cfg.update(aktiv=True, ziel_id="z", fingerabdruck="F"))
     assert autosicherung.faellig() is erwartet
 
 
@@ -1227,7 +1227,7 @@ def test_warnungen(client, laeufe, cfg, warnung):
     def warnungen():
         return client.get("/api/sicherung/status").json()["warnungen"]
     assert warnungen() == []  # ausgeschaltet: nur ein ruhiger Hinweis in der Verwaltung
-    db.autosicherung_aendern(lambda c: c.update(aktiv=True))
+    db.autosicherung_aendern(lambda c: c.update(aktiv=True, ziel_id="z", fingerabdruck="F"))
     assert len(warnungen()) == bool(warnung) and (not warnung or warnung in warnungen()[0])
 
 
@@ -1283,3 +1283,83 @@ def test_automatik_ist_nur_in_der_kopie_aus(client, tmp_path):
             "SELECT value FROM settings WHERE key='autosicherung'").fetchone()[0])
     c.close()
     assert cfg["aktiv"] is False and cfg["aktiv_seit"] == 0 and cfg["ziel_id"] == "z"
+
+
+# ---------------------------------------------------------------- Funde der Abschlussprüfung
+
+@pytest.mark.parametrize("feld", ["ziel_id", "fingerabdruck"])
+def test_alter_erfolg_zaehlt_nach_wechsel_nicht(client, auto_ohne_gpg, feld):
+    """Nach einem Wechsel sofort sichern, nach einem Fehler dort stündlich wiederholen."""
+    import feeagent.db as db
+    from feeagent import autosicherung
+    assert _sichern()["status"] == "ok" and autosicherung.faellig() is False
+    db.autosicherung_aendern(lambda cfg: cfg.update(
+        {feld: "NEU", "aktiv_seit": int(time.time()) - 49 * 3600}))
+    assert autosicherung.faellig() is True
+    s = client.get("/api/sicherung/status").json()
+    assert s["letzter_erfolg"] == 0 and any("48 Stunden" in w for w in s["warnungen"])
+    cfg = db.autosicherung()
+    rid = db.sicherung_neu("zeitplan", cfg["ziel_id"], cfg["fingerabdruck"])
+    db.sicherung_setzen(rid, status="fehler", beendet=int(time.time()) - 3700)
+    assert autosicherung.faellig() is True
+    db.sicherung_setzen(rid, beendet=int(time.time()))
+    assert autosicherung.faellig() is False
+
+
+def test_nachtraeglich_bestaetigte_sicherung_gilt_nicht_als_frisch(client, auto_ohne_gpg, monkeypatch):
+    import feeagent.db as db
+    from feeagent import autosicherung
+    inhalt, start = b"vollstaendig", int(time.time()) - 5 * TAG
+    rid = db.sicherung_neu("zeitplan", db.autosicherung()["ziel_id"], "F")
+    db.sicherung_setzen(rid, datei="fee-auto-1.zip.gpg", gestartet=start,
+                        sha256=hashlib.sha256(inhalt).hexdigest())
+    (auto_ohne_gpg / "fee-auto-1.zip.gpg").write_bytes(inhalt)
+    monkeypatch.setattr(autosicherung, "_sichern", lambda *a: (_ for _ in ()).throw(
+        OSError(errno.ENOSPC, "x")))
+    assert _sichern()["status"] == "fehler"
+    s = client.get("/api/sicherung/status").json()
+    assert s["letzter_erfolg"] == start and any("48 Stunden" in w for w in s["warnungen"])
+    db.sicherung_setzen(db.sicherungen()[0]["id"], beendet=int(time.time()) - 3700)
+    assert autosicherung.faellig() is True
+
+
+def test_unlesbare_altdatei_verhindert_keine_neue_sicherung(client, auto_ohne_gpg, monkeypatch):
+    import feeagent.db as db
+    from feeagent.sicherungsziel import Ziel
+    rid = db.sicherung_neu("zeitplan", db.autosicherung()["ziel_id"], "F")
+    db.sicherung_setzen(rid, datei="fee-auto-1.zip.gpg", sha256="0" * 64)
+    (auto_ohne_gpg / "fee-auto-1.zip.gpg").write_bytes(b"x")
+    echt = Ziel.summe
+
+    def summe(self, name):
+        if name == "fee-auto-1.zip.gpg":
+            raise OSError(errno.EIO, "x")
+        return echt(self, name)
+    monkeypatch.setattr(Ziel, "summe", summe)
+    assert _sichern()["status"] == "ok"
+    alt = next(r for r in db.sicherungen() if r["id"] == rid)
+    assert alt["status"] == "fehler" and not alt["geloescht_am"]
+    warnungen = client.get("/api/sicherung/status").json()["warnungen"]
+    assert any(f"#{rid} ist nicht prüfbar" in w for w in warnungen)
+
+
+def test_fehlende_fallordner_warnen_und_stoppen_das_loeschen(client, auto_ohne_gpg):
+    """Nicht eingehängter Datenträger: Fremde Ordner täuschen keine vollständige Sicherung vor."""
+    import feeagent.db as db
+    from feeagent import agent
+    namen = _bestand(auto_ohne_gpg, [24] * 34 + [12])
+    assert client.post("/api/mandates", json={"slug": "weg", "anzeigename": "W"}).status_code == 200
+    ordner = agent.mandate_path("weg")
+    beiseite = ordner.parent.parent / "beiseite"
+    ordner.rename(beiseite)
+    (agent.MANDATE_DIR / ".Trash-1000").mkdir()
+    assert _sichern()["status"] == "ok"
+    assert _uebrig(auto_ohne_gpg, namen) == namen
+    warnungen = client.get("/api/sicherung/status").json()["warnungen"]
+    assert any("Anzahl: 1" in w and "weg" not in w for w in warnungen)
+    # Archivierte Fälle gelten als vorhanden
+    (agent.MANDATE_DIR / "_archiv").mkdir(exist_ok=True)
+    beiseite.rename(agent.MANDATE_DIR / "_archiv" / "weg-1700000000")
+    assert _sichern()["status"] == "ok" and db.alle_meta().get("weg") is not None
+    assert len(_uebrig(auto_ohne_gpg, namen)) < len(namen)
+    assert client.get("/api/sicherung/status").json()["warnungen"] == []

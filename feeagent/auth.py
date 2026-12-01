@@ -45,8 +45,18 @@ def pam_check(user: str, password: str) -> bool:
 
 
 def login(user: str, password: str, client_ip: str = "?") -> dict | None:
+    """None = abgelehnt. Gesperrte Versuche kommen nicht ins Protokoll: Sonst könnte
+    jedes Gerät im Netz es ohne Anmeldung füllen und echte Einträge verdrängen."""
     if not _versuch_reservieren(client_ip):
         return None
+    sess = _anmelden(user, password, client_ip)
+    if not sess:
+        # Ohne Benutzername: dort landet versehentlich oft das Passwort
+        db.audit("?", "login-fehlgeschlagen", "", client_ip)
+    return sess
+
+
+def _anmelden(user: str, password: str, client_ip: str) -> dict | None:
     if not pam_check(user, password):
         return None
     with _lock:  # erst hier laden: remove() kann während der PAM-Prüfung gelaufen sein

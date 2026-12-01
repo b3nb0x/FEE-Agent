@@ -543,3 +543,18 @@ def test_oberflaeche_im_fall_nennt_die_grenzen():
     assert "['Einwilligungen', einwilligungen]" in (JS / "seiten/fall.js").read_text(encoding="utf-8")
     texte = (JS / "seiten/unterschrifttexte.js").read_text(encoding="utf-8")
     assert "FEE-Agent prüft den Text nicht rechtlich" in texte and "required: true" in texte
+
+
+def test_ungueltige_bilder_zaehlen_auch_mit_richtigem_code(fall, tablet):
+    """Die Bildprüfung kostet Rechenzeit: höchstens zehn Fehlversuche in fünf Minuten."""
+    code = _code(fall, _text(fall))
+    stati = [_senden(tablet, code, bild="kein base64!").status_code for _ in range(12)]
+    assert stati == [400] * 10 + [429] * 2 and _anzahl() == 0
+    assert _senden(_client("10.0.0.73"), code, bild=_b64(_png())).status_code == 200
+
+
+def test_seite_behauptet_nach_404_nie_dass_nichts_gespeichert_wurde():
+    """Ging nur die Antwort verloren, ist die Unterschrift gespeichert."""
+    js = (JS / "unterschrift.js").read_text(encoding="utf-8")
+    assert "Es wurde nichts gespeichert" not in js
+    assert js.count("ende(UNKLAR)") == 2 and js.count("=> einzeln(") == 2

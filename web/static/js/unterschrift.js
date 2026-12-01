@@ -11,6 +11,9 @@ const ARTEN = {
 };
 const inhalt = document.getElementById('inhalt');
 const GUELTIG_MS = 15 * 60 * 1000;
+// Ging nur die Antwort verloren, kann die Unterschrift trotzdem gespeichert sein
+const UNKLAR = 'Der Code gilt nicht mehr. Ob eine Unterschrift gespeichert wurde, kann diese Seite nicht '
+  + 'feststellen. Bitte frag in der Kanzlei nach.';
 let ablauf = 0;
 
 function zeige(...kinder) {
@@ -72,6 +75,13 @@ function zeichenflaeche() {
 function zeigeVorgang(code, v) {
   const [art, aktion, bedeutung] = ARTEN[v.art];
   const z = zeichenflaeche();
+  // Absenden und Beenden dürfen sich nie überschneiden
+  let beschaeftigt = false;
+  const einzeln = async aktion => {
+    if (beschaeftigt) throw new Error('Bitte warten, der Vorgang läuft noch.');
+    beschaeftigt = true;
+    try { await aktion(); } finally { beschaeftigt = false; }
+  };
   const getippt = h('div', { hidden: true }, feld('Deinen vollständigen Namen eintippen', 'name',
     { maxlength: 100, autocomplete: 'off' }));
   const gezeichnet = h('div', {}, z.flaeche, h('p', {}, knopf('Löschen', async () => z.loeschen())));
@@ -83,18 +93,18 @@ function zeigeVorgang(code, v) {
     h('p', { class: 'leise' }, 'Gespeichert werden Name, dieser Text, Zeitpunkt, Art der Bestätigung und das Bild, '
       + 'falls du zeichnest. Druck, Tempo und Bewegung werden nicht gespeichert. '
       + 'Keine qualifizierte elektronische Signatur.'),
-    formular({}, async d => {
+    formular({}, d => einzeln(async () => {
       const tippen = d.methode === 'getippt';
       if (!tippen && z.leer()) throw new Error('Bitte erst in das Feld unterschreiben.');
       try {
         await senden('/api/unterschrift/absenden', tippen
           ? { code, methode: 'getippt', name: d.name } : { code, methode: 'gezeichnet', bild: z.bild() });
       } catch (e) {
-        if (e.status === 404) { ende('Der Vorgang gilt nicht mehr. Es wurde nichts gespeichert.'); return; }
+        if (e.status === 404) { ende(UNKLAR); return; }
         throw e;
       }
       ende('Danke. Deine Angaben wurden gespeichert.');
-    },
+    }),
     feld('Wie möchtest du bestätigen?', 'methode', { optionen: [['gezeichnet', 'Unterschrift zeichnen'],
       ['getippt', 'Namen eintippen statt zeichnen']], onchange: e => {
       const tippen = e.target.value === 'getippt';
@@ -103,15 +113,19 @@ function zeigeVorgang(code, v) {
       getippt.querySelector('input').required = tippen;
     } }), gezeichnet, getippt,
     h('div', { class: 'knoepfe' }, h('button', { type: 'submit' }, aktion),
-      knopf('Nicht unterschreiben', async () => {
+      knopf('Nicht unterschreiben', () => einzeln(async () => {
         if (!await frage('Nicht unterschreiben?', 'Der Vorgang endet, und es wird keine Unterschrift gespeichert.',
           'Nicht unterschreiben', '')) return;
         try { await senden('/api/unterschrift/beenden', { code }); }
-        catch (e) { if (e.status !== 404) throw e; }
+        catch (e) {
+          if (e.status !== 404) throw e;
+          ende(UNKLAR);
+          return;
+        }
         ende('Es wurde keine Unterschrift gespeichert.');
-      }))));
+      })))));
   ablauf = setTimeout(() => {
-    ende('Die Zeit ist abgelaufen. Bitte lass dir einen neuen Code geben.');
+    ende(beschaeftigt ? UNKLAR : 'Die Zeit ist abgelaufen. Bitte wende dich an die Kanzlei.');
   }, GUELTIG_MS);
 }
 

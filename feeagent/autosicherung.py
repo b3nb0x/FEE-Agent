@@ -41,10 +41,17 @@ def _letzte(alle: list, *status: str) -> dict | None:
     return next((r for r in alle if r["status"] in status), None)  # neueste zuerst
 
 
+def _aktuelle(cfg: dict) -> list:
+    """Nur Läufe mit diesem Ziel und Schlüssel: Ältere schützen nach einem Wechsel nicht."""
+    return [r for r in db.sicherungen() if r["ziel_id"] == cfg["ziel_id"]
+            and r["schluessel"] == cfg["fingerabdruck"]]
+
+
 def faellig() -> bool:
-    if not db.autosicherung()["aktiv"]:
+    cfg = db.autosicherung()
+    if not cfg["aktiv"]:
         return False
-    alle, jetzt = db.sicherungen(), time.time()
+    alle, jetzt = _aktuelle(cfg), time.time()
     letzter, erfolg = _letzte(alle, "ok", "fehler"), _letzte(alle, "ok")
     # Liegt ein Zeitpunkt in der Zukunft, wurde die Uhr verstellt: lieber sichern
     if letzter and letzter["status"] == "fehler" and \
@@ -96,10 +103,10 @@ def _lauf(art: str) -> None:
         rid = db.sicherung_neu(art, cfg["ziel_id"], cfg["fingerabdruck"])
         with ziel_oeffnen(agent.MANDATE_DIR) as ziel:
             ziel.marke_pruefen(cfg["ziel_id"])
-            _abgleichen(ziel, cfg["ziel_id"])
+            warnung = _abgleichen(ziel, cfg["ziel_id"])
             _sichern(rid, ziel, cfg)
             db.sicherung_setzen(rid, status="ok", beendet=int(time.time()))
-            _nacharbeiten(rid, ziel, cfg["ziel_id"])
+            _nacharbeiten(rid, ziel, cfg["ziel_id"], warnung)
     except Exception as e:  # noqa: BLE001 – der Zeitplan muss weiterlaufen
         _fehlgeschlagen(rid, vorher, meldung(e))
 
@@ -126,29 +133,55 @@ def _sichern(rid: int, ziel, cfg: dict) -> None:
         ziel.ablegen(geheim, name, summe)
 
 
-def _abgleichen(ziel, ziel_id: str) -> None:
-    """Unterbrochene Läufe klären: Reste entfernen, vollständige Dateien übernehmen."""
+def _abgleichen(ziel, ziel_id: str) -> str:
+    """Unterbrochene Läufe klären: Reste entfernen, vollständige Dateien übernehmen.
+
+    Eine unlesbare alte Datei darf neue Sicherungen nicht verhindern. Liefert eine
+    Warnung oder "".
+    """
+    warnung = ""
     for r in db.sicherungen():
         if r["status"] != "fehler" or not r["datei"] or r["geloescht_am"] \
                 or r["ziel_id"] != ziel_id:
             continue
-        ziel.rest_entfernen(r["datei"])
-        ist = ziel.summe(r["datei"])
+        try:
+            ziel.rest_entfernen(r["datei"])
+            ist = ziel.summe(r["datei"])
+        except (OSError, SicherungsFehler) as e:
+            warnung = f"Unterbrochene Sicherung #{r['id']} ist nicht prüfbar. {meldung(e)}"
+            continue
         if ist is None:
             db.sicherung_setzen(r["id"], geloescht_am=int(time.time()))
         elif ist[0] == r["sha256"]:  # nur der letzte Datenbankeintrag fehlte
-            db.sicherung_setzen(r["id"], status="ok", fehler="Nachträglich bestätigt")
+            # Ihr Inhalt ist so alt wie ihr Start, nicht wie der Neustart danach
+            db.sicherung_setzen(r["id"], status="ok", beendet=r["gestartet"],
+                                fehler="Nachträglich bestätigt")
+    return warnung
 
 
-def _nacharbeiten(rid: int, ziel, ziel_id: str) -> None:
+def _fehlende_faelle() -> int:
+    """Fälle in der Datenbank ohne Ordner, z. B. weil ein Datenträger nicht eingehängt ist."""
+    archiv = agent.MANDATE_DIR / "_archiv"
+    archiviert = {m[1] for p in (archiv.iterdir() if archiv.is_dir() else ())
+                  if (m := re.fullmatch(r"(.+)-\d{10,}", p.name))}
+    return sum(s not in archiviert and not agent.mandate_path(s).is_dir() for s in db.alle_meta())
+
+
+def _nacharbeiten(rid: int, ziel, ziel_id: str, warnung: str) -> None:
     """Fehler hier machen aus einer guten Sicherung keine fehlgeschlagene."""
     try:
         db.audit("System", "autosicherung-erfolg", "", f"#{rid}")
-        warnung = _aufbewahren(ziel, ziel_id)
+        if fehlen := _fehlende_faelle():
+            # Sonst würden unvollständige Sicherungen nach und nach die vollständigen ersetzen
+            neue = (f"Zu Fällen in der Datenbank fehlt der Ordner (Anzahl: {fehlen}). Diese "
+                    "Sicherung ist deshalb vielleicht unvollständig. Alte werden nicht gelöscht.")
+        else:
+            neue = _aufbewahren(ziel, ziel_id)
+        warnung = " ".join(filter(None, (warnung, neue)))
         bekannt = {r["datei"] for r in db.sicherungen() if not r["geloescht_am"]}
         unbekannt = sum(bool(_RE_DATEI.fullmatch(n)) for n in ziel.namen() - bekannt)
     except Exception as e:  # noqa: BLE001
-        warnung, unbekannt = f"Aufräumen fehlgeschlagen. {meldung(e)}", None
+        warnung, unbekannt = f"{warnung} Aufräumen fehlgeschlagen. {meldung(e)}".strip(), None
     if warnung:
         _protokoll(warnung)
     try:
@@ -279,9 +312,12 @@ def _ziel_einrichten(nutzer: str) -> None:
 def status() -> dict:
     """Nur aus Datenbank und Speicher. Berührt nie das Sicherungsziel."""
     cfg, alle, jetzt = db.autosicherung(), db.sicherungen(), time.time()
-    erfolg, letzter = _letzte(alle, "ok"), _letzte(alle, "ok", "fehler")
+    aktuelle = _aktuelle(cfg)
+    erfolg, letzter = _letzte(aktuelle, "ok"), _letzte(aktuelle, "ok", "fehler")
     warnungen = []
     if cfg["aktiv"]:
+        if cfg["warnung"]:
+            warnungen.append(f"Automatische Sicherung: {cfg['warnung']}")
         if letzter and letzter["status"] == "fehler":
             warnungen.append("Die letzte automatische Sicherung ist fehlgeschlagen: "
                              + letzter["fehler"])

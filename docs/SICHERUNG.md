@@ -196,6 +196,9 @@ Nach jeder erfolgreichen automatischen Sicherung löscht FEE-Agent automatische 
 die älter als **30 Tage** sind. Die **drei neuesten guten** bleiben immer. Vor dem Löschen liest
 und prüft er diese drei. Stimmt eine nicht, löscht er nichts und warnt.
 
+**Fehlt zu einem Fall der Ordner**, z. B. weil ein Datenträger nicht eingehängt ist, sichert FEE-Agent
+weiter, warnt Admins auf jeder Seite und löscht **keine** alten Sicherungen, bis das geklärt ist.
+
 - Er löscht nur Dateien, die in der Datenbank stehen, auf diesem Ziel liegen und unverändert
   sind. Sicherungen von Hand und unbekannte Dateien löscht er nie.
 - Das Alter ergibt sich aus den Abständen zwischen den Sicherungen, nicht aus der Uhrzeit
@@ -284,8 +287,9 @@ Lösche den temporären Ordner danach und schließe das Terminal. Notiere Datum 
    und Wiederherstellung" beschrieben. Setze `FEE_BACKUP_EXTERN` dabei **noch nicht**.
 5. **Gelöschte Fälle können wieder da sein.** Lösche sie vor der Nutzung erneut. Alle
    Cloud-Freigaben sind widerrufen. Prüfe auch den Datenschutzhinweis und die Nutzer.
-6. Die Automatik ist nach dem Wiederherstellen aus (bei reinen Dateikopien der Datenbank nicht:
-   dort zuerst ausschalten). Prüfe Schlüssel und Ziel. Setze erst dann `FEE_BACKUP_EXTERN`,
+6. Die Automatik ist nach dem Wiederherstellen aus. **Ausnahme:** reine Dateikopien der Datenbank
+   und Sicherungen, die eine ältere Version erstellt hat (Abschnitt 10). Dort zuerst ausschalten
+   und alle Cloud-Freigaben prüfen. Prüfe Schlüssel und Ziel. Setze erst dann `FEE_BACKUP_EXTERN`,
    starte neu und schalte sie wieder ein. Neuere Sicherungen auf dem
    NAS kennt die wiederhergestellte Datenbank nicht. FEE-Agent zählt sie nach der nächsten
    Sicherung, löscht sie aber nie. Darum musst du dich selbst kümmern.
@@ -313,6 +317,11 @@ dafür gibt. Der neue kann alte Sicherungen nicht entschlüsseln. Ein Widerruf s
 Sicherungen nicht, wenn jemand den alten Schlüssel und das Passwort schon hat.
 
 ## 10. Zurück zu einer älteren Version
+
+**Schalte die Automatik vorher aus und widerrufe alle Cloud-Freigaben** (README, „Zurück zu einer
+älteren Version"). Ältere Versionen übernehmen beides unverändert in ihre Sicherungen. Stellst du
+so eine Sicherung mit dieser Version wieder her, könnte sie sonst auf das echte NAS sichern und
+dort aufräumen. Entferne deshalb vor dem Start `FEE_BACKUP_EXTERN`.
 
 Ältere Versionen kennen die Automatik nicht. **Sie endet dann ohne jede Warnung.** Sichere
 deshalb vorher und danach regelmäßig von Hand. Ältere Versionen merken sich auch keine

@@ -89,7 +89,7 @@ export default function autosicherung({ lesen, aktiv }) {
         : 'ausgeschaltet. Bis sie eingerichtet ist, bitte regelmäßig von Hand sichern und die Datei extern kopieren.'),
       h('p', {}, `Letzte erfolgreiche automatische Sicherung: ${zeit(s.letzter_erfolg)}`),
       s.warnungen.map(w => h('div', { class: 'warnung' }, `⚠️ ${w}`)),
-      s.aufraeumen && h('div', { class: 'warnung' }, `⚠️ Aufräumen alter Sicherungen: ${s.aufraeumen}`),
+      !s.aktiv && s.aufraeumen && h('div', { class: 'warnung' }, `⚠️ ${s.aufraeumen}`),
       s.unbekannt > 0 && h('div', { class: 'warnung' }, `⚠️ Auf dem Ziel liegen ${s.unbekannt} automatische `
         + 'Sicherungen, die hier nicht erfasst sind, z. B. nach einer Wiederherstellung. FEE-Agent löscht sie nie.'),
       s.loeschung_offen > 0 && h('div', { class: 'warnung' }, h('strong', {}, 'Löschung in Sicherungen noch offen. '),

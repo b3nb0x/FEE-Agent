@@ -121,6 +121,11 @@ Apache License 2.0 (siehe `LICENSE`)
 
 - **Zugriff:** Das erste Konto wird Admin. Alle weiteren PC-Konten muss ein Admin
   unter „Verwaltung" registrieren. Sitzungen enden nach 12 Stunden.
+- **Erlaubte Netze:** das eigene /24-Netz, dazu (wegen Docker) **immer** `172.16.0.0/12` und
+  `192.168.0.0/16`. Das können auch Gäste-, VPN- oder Geräte-Netze sein: dort per Firewall
+  sperren. Weitere Netze lassen sich mit `FEE_TRUSTED_NETS` ergänzen, z. B. `10.20.0.0/24`. In
+  Docker sieht FEE-Agent oft nur die Docker-Adresse. Dann schützt dieser Filter kaum, und
+  Docker kann Firewall-Regeln (z. B. ufw) umgehen. Den Port dort nur an die nötige Adresse binden.
 - **Nur dieser Rechner:** `FEE_BIND=127.0.0.1 ./run.sh` sperrt den direkten
   Netzwerkzugriff (nicht im Container verwenden).
 - **HTTPS im Netzwerk:** `./tls.sh <LAN-IP>` erzeugt ein selbstsigniertes Zertifikat
@@ -205,7 +210,10 @@ KI-Einstellungen nicht mehr speichern.
 - Wurden die KI-Einstellungen in der neuen Version **noch nie gespeichert**, nutzt die alte
   Version die bisherige Cloud-Adresse weiter, nur mit der Bestätigung vor der Analyse. Wurden
   sie **gespeichert**, sieht sie nur das lokale Modell.
-- **Vorher alle laufenden Analysen abbrechen.** Dann unter „Cloud-Modell" die Adresse
+- **⚠️ Ohne den nächsten Schritt kann jeder angemeldete Nutzer in der alten Version den
+  Cloud-API-Key abrufen**, auch wenn die Oberfläche ihn nicht zeigt. Wurde er ausgelassen, den
+  Key beim Anbieter sperren.
+- **Zwingend vorher alle laufenden Analysen abbrechen.** Dann unter „Cloud-Modell" die Adresse
   löschen und speichern. Das widerruft alle Freigaben, und die alte Version kann das
   Cloud-Ziel nicht mehr nutzen. Danach FEE-Agent beenden.
 - Ältere Versionen widerrufen Freigaben beim Archivieren nicht. Löschen sie einen Fall
@@ -259,7 +267,8 @@ Die Kanzlei prüft die Identität selbst. Eine Unterschrift gibt Cloud-KI nie fr
   endgültiges Löschen entfernt sie aus der Datenbank, nicht aus vorhandenen Kopien.
 - **Widerruf:** nur bei Einwilligungen und Entbindungen. Er gilt für die Zukunft, der Eintrag bleibt
   als widerrufen sichtbar. Bei archivierten Fällen muss ein Admin den Fall dafür
-  wiederherstellen. Was praktisch folgt, muss die Kanzlei selbst veranlassen.
+  wiederherstellen. **Vorher das Archivdatum notieren:** Beim erneuten Archivieren beginnt der
+  angezeigte Richtwert nach § 50 BRAO neu. Was praktisch folgt, muss die Kanzlei selbst veranlassen.
 - **Zurück zu einer älteren Version:** Unterschriften sind dort unsichtbar, und Widerrufe lassen
   sich nicht eintragen. Löscht sie einen Fall, entfernt die Datenbank auch dessen
   Unterschriften. Ein neuer Fall mit gleichem Namen erbt sie nicht. Die älteren Exporte enthalten
@@ -317,8 +326,12 @@ Wiederherstellen: FEE-Agent beenden, aktuelle Daten beiseitelegen (auch
 entpacken, `feeagent.db` an den Ort der Datenbank und den Inhalt von `mandate/`
 in das Mandatsverzeichnis kopieren, Zugriffsrechte auf den eigenen Nutzer
 beschränken und FEE-Agent starten. Das vorab mit Testdaten üben. `manifest.json` wird dafür
-nicht gebraucht. In jeder Sicherung ist die Automatik ausgeschaltet. Trotzdem bei einem Test
-`FEE_BACKUP_EXTERN` nicht setzen.
+nicht gebraucht. In Sicherungen **dieser Version** ist die Automatik ausgeschaltet. Trotzdem bei einem Test
+`FEE_BACKUP_EXTERN` nicht setzen. **Sicherungen aus einer älteren Version** können eine
+eingeschaltete Automatik und aktive Cloud-Freigaben enthalten: `FEE_BACKUP_EXTERN` vor dem Start
+überall entfernen (auch im Dienst oder in Compose), dann die Automatik ausschalten und alle
+Freigaben prüfen. Nach jeder Wiederherstellung auch die Portal-Links prüfen: Inzwischen
+widerrufene Links können wieder gelten.
 
 **⚠️ Nach dem Wiederherstellen einer älteren Sicherung können endgültig gelöschte Fälle wieder
 da sein. Vor der Nutzung erneut löschen.**

@@ -28,12 +28,17 @@ class Unterschrift(Code):
     name: str = Field("", max_length=100)  # nur bei „getippt"
 
 
-def _vorgang(code: str, request: Request) -> dict:
-    """Offener Vorgang zum Code. Alle Fehler sehen gleich aus."""
+def _versuch(request: Request) -> tuple:
     ip = request.client.host if request.client else "?"
     versuch = unterschrift.versuch_beginnen(ip)
     if versuch is None:
         raise HTTPException(429, "Zu viele Versuche. Bitte kurz warten.")
+    return ip, versuch
+
+
+def _vorgang(code: str, request: Request) -> dict:
+    """Offener Vorgang zum Code. Alle Fehler sehen gleich aus."""
+    ip, versuch = _versuch(request)
     v = db.unterschrift_vorgang(unterschrift.code_hash(code))
     if not v or not agent.mandate_path(v["mandate"]).exists():
         raise _ungueltig()
@@ -57,10 +62,13 @@ def absenden(u: Unterschrift, request: Request):
     v = _vorgang(u.code, request)
     bild = None
     if u.methode == "gezeichnet":
+        # Auch mit richtigem Code: Ungültige Bilder kosten Rechenzeit und zählen als Versuch
+        ip, versuch = _versuch(request)
         try:
             bild = unterschrift.bild_pruefen(u.bild)  # rechnet länger, deshalb ohne Sperre
         except unterschrift.UnterschriftFehler as e:
             raise HTTPException(400, str(e))
+        unterschrift.versuch_gueltig(ip, versuch)
     elif not unterschrift.gleicher_name(u.name, v["name"]):
         raise HTTPException(400, "Der Name stimmt nicht mit der Angabe auf dieser Seite überein.")
     with analysen.fall_sperre:  # nicht gleichzeitig archivieren

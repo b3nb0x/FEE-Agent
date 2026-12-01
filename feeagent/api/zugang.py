@@ -25,8 +25,6 @@ def do_login(l: LoginRequest, request: Request):
                       request.client.host if request.client else "?")
     ip = request.client.host if request.client else "?"
     if not sess:
-        # Ohne Benutzername: dort landet versehentlich oft das Passwort
-        db.audit("?", "login-fehlgeschlagen", "", ip)
         raise HTTPException(401, "Anmeldung fehlgeschlagen. PC-Konto prüfen, ggf. muss "
                                  "ein Admin es freigeben. Nach 5 Versuchen 5 Minuten Pause.")
     db.audit(sess["user"], "login", "", ip)
