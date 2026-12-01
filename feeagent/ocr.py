@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import paperless, xmlpruefung
+
 
 def _run(cmd: list) -> tuple:
     try:
@@ -153,10 +155,11 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
     eingang.mkdir(exist_ok=True), dokumente.mkdir(exist_ok=True)
     dst = src if src.parent == eingang else _ablegen(eingang, src.name, src.read_bytes())
     src = dst  # ab hier nur noch mit der abgelegten Kopie arbeiten
+    paperless.vormerken(src.name, mandate_dir)  # auch wenn der Text unten nicht lesbar ist
 
     out_txt = dokumente / (src.stem + ".txt")
     suffix = src.suffix.lower()
-    methode = ""
+    methode = hinweis = ""
     anhaenge: list = []
     try:
         if suffix == ".pdf":
@@ -171,6 +174,13 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
         elif suffix == ".txt":
             methode = "Text"
             out_txt.write_text(_text_lesen(src), encoding="utf-8")
+        elif suffix == ".xml":
+            methode = "XML"
+            try:
+                out_txt.write_text(xmlpruefung.text(src.read_bytes()), encoding="utf-8")
+            except xmlpruefung.XmlFehler as e:
+                hinweis = (f"Das Original ist gespeichert, aber ohne lesbaren Text. {e}. "
+                           "Bitte Inhalt und Fristen selbst prüfen.")
         elif suffix in (".eml",):
             methode = "E-Mail (.eml)"
             _email_import(src, out_txt)
@@ -193,10 +203,11 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
     ok_anh = [r for r in ergebnisse if r.get("ok")]
 
     return {"ok": True, "original": str(dst), "volltext_datei": str(out_txt),
+            "hinweis": hinweis,
             "methode": methode + (f" ({len(ok_anh)} Anhang/Anhänge verarbeitet)"
                                   if ok_anh else ""),
             "volltext": volltext,
             "anhaenge": [{"datei": r["original"], "methode": r["methode"]}
                          for r in ok_anh],
-            "anhaenge_fehler": [r.get("fehler", "") for r in ergebnisse
-                                if not r.get("ok")]}
+            "anhaenge_fehler": [r["hinweis"] if r["ok"] else r["fehler"] for r in ergebnisse
+                                if not r["ok"] or r["hinweis"]]}

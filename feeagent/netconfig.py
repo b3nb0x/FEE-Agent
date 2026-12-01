@@ -155,10 +155,10 @@ class _KeineUmleitung(urllib.request.HTTPRedirectHandler):
         raise HTTPError(req.full_url, code, "Umleitung abgelehnt", headers, fp)
 
 
-def http_oeffnen(req: urllib.request.Request, timeout: int):
-    """Anfrage an den KI-Endpoint: ohne Umleitungen, lokal auch ohne Proxy."""
+def http_oeffnen(req: urllib.request.Request, timeout: float, proxy: bool = True):
+    """Anfrage an KI oder Paperless: ohne Umleitungen, lokal und mit proxy=False ohne Proxy."""
     handler = [_KeineUmleitung]
-    if not endpoint_extern(req.full_url):
+    if not proxy or not endpoint_extern(req.full_url):
         handler.append(urllib.request.ProxyHandler({}))  # Proxy-Variablen ignorieren
     return urllib.request.build_opener(*handler).open(req, timeout=timeout)
 

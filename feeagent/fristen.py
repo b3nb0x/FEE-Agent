@@ -65,8 +65,13 @@ def _frist_ende(start: date, zahl: int, einheit: str) -> date:
     return date(jahr, monat, min(start.day, monthrange(jahr, monat)[1]))
 
 
-def extrahieren(text: str, quell_datum: date | None = None) -> list:
-    """Liefert [{datum, text}] – erkannte Fristen aus einem Dokumenttext."""
+def extrahieren(text: str, quell_datum: date | None = None,
+                nur_benannte: bool = False) -> list:
+    """Liefert [{datum, text}] – erkannte Fristen aus einem Dokumenttext.
+
+    nur_benannte (XML): Nur Angaben direkt nach dem Wort „Frist“. Sonst würden
+    Rechnungs- und Fälligkeitsdaten einer E-Rechnung zu Fristen.
+    """
     if quell_datum is None:
         quell_datum = date.today()
     out, gesehene = [], set()
@@ -82,12 +87,17 @@ def extrahieren(text: str, quell_datum: date | None = None) -> list:
         gesehene.add(d)
         out.append({"datum": d.isoformat(), "text": kontext.strip()[:300]})
 
+    def _benannt(m) -> bool:
+        return not nur_benannte or "frist" in m[0].lower()
+
     for m, d in _daten(text):
+        if not _benannt(m):
+            continue
         _add(d, text[max(0, m.start() - 60):m.end() + 40].replace("\n", " "))
     RE_ZUGANG = re.compile(r"(?:Zugang|Datum|Erhalt|bekannt)[:\s]*(\d{1,2})\.(\d{1,2})\.((?:20)?\d{2})\b", re.I)
     for m in RE_RELATIV.finditer(text):
         zahl = _ZAHLWORT.get(m.group(1).lower()) or int(m.group(1))
-        if not zahl:
+        if not zahl or not _benannt(m):
             continue
         # Basis: Datum nach "ab Zugang:" im Umfeld, sonst Dokumentdatum
         umfeld = text[m.end():m.end()+40]
@@ -111,6 +121,10 @@ def auto_eintragen(mandate_dir, slug: str, db_mod) -> int:
     dok = mandate_dir / "dokumente"
     if not dok.exists():
         return 0
+    originale = list((mandate_dir / "eingang").glob("*"))
+    # Nur eindeutige Namen: In alten Fällen könnte der Text zu einem PDF gehören
+    xml = {f.stem for f in originale if f.suffix.lower() == ".xml"} - {
+        f.stem for f in originale if f.suffix.lower() != ".xml"}
     neu = 0
     for txt in sorted(dok.glob("*.txt")) + sorted(dok.glob("*.csv")):
         try:
@@ -119,7 +133,7 @@ def auto_eintragen(mandate_dir, slug: str, db_mod) -> int:
             stand = date.fromtimestamp(txt.stat().st_mtime)
         except Exception:  # noqa: BLE001
             continue
-        for f in extrahieren(text, stand):
+        for f in extrahieren(text, stand, txt.stem in xml):
             r = db_mod.add_frist(slug, f["datum"], "auto: " + f["text"][:450])
             if not r.get("duplikat"):
                 neu += 1

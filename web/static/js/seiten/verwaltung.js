@@ -2,6 +2,7 @@
 import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden,
   tabelle, zustand } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
+import paperless from './paperless.js';
 import autosicherung from './sicherung.js';
 import unterschrifttexte from './unterschrifttexte.js';
 
@@ -250,7 +251,8 @@ export default async function verwaltung(ctx) {
   let datenschutzNeu = async () => {};
   const teile = await Promise.all([modell(ctx), kanzlei(ctx, () => datenschutzNeu()),
     datenschutz(ctx, neu => { datenschutzNeu = neu; }), unterschrifttexte(ctx), nutzer(ctx)]);
-  return h('div', {}, h('h1', {}, 'Verwaltung'), teile, await autosicherung(ctx), sicherung(ctx),
+  return h('div', {}, h('h1', {}, 'Verwaltung'), teile, await paperless(ctx),
+    await autosicherung(ctx), sicherung(ctx),
     await system(ctx),
     h('details', { class: 'karte' }, h('summary', {}, 'Protokoll (die letzten 100 Einträge)'),
       protokolltabelle(await ctx.lesen('/api/audit'), true)));

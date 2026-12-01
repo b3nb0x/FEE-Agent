@@ -38,7 +38,16 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 |---|---|---|
 | D1 | PDF, Scan, Bild, Word, Excel, E-Mail mit Anhängen lesen; Fehler immer melden | test_regression, test_fachlogik |
 | D2 | Originale nie überschreiben; Download nur als Datei, nie als Webseite | test_regression, test_runde2 |
-| D3 | beA-Ein- und Ausgang über Ordner, Paperless, Diktat (whisper), Vorlagen | test_fachlogik, test_regression |
+| D3 | beA-Ein- und Ausgang über Ordner, Diktat (whisper), Vorlagen | test_fachlogik, test_regression |
+| D4 | XML annehmen und sicher lesen (kein DTD, keine Entities, kein Netz). Ist sie nicht sicher lesbar: Original speichern und verständlich hinweisen. Fristen nur bei Daten direkt nach dem Wort „Frist", nie aus Rechnungs- oder Fälligkeitsdaten | test_paperless |
+| D5 | Kopie an Paperless erst, wenn ein Admin es einschaltet (Standard aus), dann für neue Dokumente automatisch, für vorhandene einzeln; ohne Fall- und Dateinamen. Das Original bleibt maßgeblich. Ohne Paperless läuft alles andere normal weiter | test_paperless; mit Paperless 3.5.1 von Hand geprüft |
+| D6 | Nie doppelt übergeben, auch bei verlorener Antwort, Absturz in jedem Zustand und älterer Sicherung; Unklares anzeigen und nie erneut senden. „Vorhanden" erst nach Prüfung von Besitzer, Titel, Feld und Prüfsumme | test_paperless; von Hand geprüft |
+| D7 | Was nicht sicher frei von DOCTYPE ist, erreicht Paperless nie (Inhalt zählt, nicht nur die Endung); keine Verknüpfungen senden. Ablehnungen mit gekürztem Grund anzeigen, nie „Rechnung ungültig" | test_paperless; von Hand geprüft |
+| D8 | Löschen eines Falls erzeugt dauerhafte Löschaufträge ohne Namen, auch in älteren Versionen und während eines Uploads. Nur bei passendem Besitzer und Titel löschen; „gelöscht" erst, wenn Dokument, Suche und Papierkorb leer sind und keine Aufgabe läuft. Offene sind sichtbar | test_paperless (mit 8423694 und 913ee84); von Hand geprüft |
+| D9 | Täglicher Abgleich: fehlende, abweichende und nicht zugeordnete Kopien sowie geänderte Originale melden, nichts davon löschen | test_paperless; von Hand geprüft |
+| D10 | Suche um Paperless-Treffer aktiver Fälle ergänzen: ohne Doppelte, als reiner Text; die eigenen Treffer warten nie darauf | test_paperless, Browser (01.12.2026) |
+| D11 | Rechnungen an die Kanzlei ohne Fall: nur Admins, nur als Download, ohne KI und Fristen, nie löschen; in Sicherungen enthalten | test_paperless, Browser (01.12.2026). **Offen:** Aufbewahrung steuerlich klären, KoSIT-Prüfung |
+| D12 | Paperless-Zugang: eigener Nutzer mit genau den nötigen Rechten, Token nur als Datei. Wiederholte Einrichtung verdoppelt nichts und übernimmt nichts Fremdes. Kopien einer Sicherung senden und löschen nie von selbst; ein anderes Paperless wird nie angefasst | test_paperless; von Hand geprüft |
 
 ## KI-Analyse
 | Nr. | Anforderung | Nachweis |

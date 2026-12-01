@@ -27,7 +27,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
-from . import db
+from . import agent, db
 
 FORMAT = 1
 BLOCK = 1024 * 1024
@@ -191,6 +191,9 @@ def _db_kopie(kopie: Path) -> dict:
             # Sonst schriebe eine Probe-Wiederherstellung auf das echte Ziel und räumte dort auf
             c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
                       "'$.aktiv_seit', 0) WHERE key='autosicherung'")
+            # Ebenso Paperless: weder senden noch löschen, bis ein Admin fortsetzt
+            c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
+                      "'$.angehalten', json('true')) WHERE key='paperless'")
         if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise SicherungsFehler("Datenbank ist beschädigt – keine Sicherung erstellt")
         return _tabellen(c)
@@ -221,7 +224,8 @@ def bauen(td: Path, wurzel: Path, ordner: Path, *, faktor: int, streng: bool = F
             vorher = _faelle(wurzel)
             tabellen = _db_kopie(td / "feeagent.db")
             if streng and (not wurzel.is_dir() or (
-                    tabellen.get("mandate_meta") and not set(vorher) - {"_archiv"})):
+                    tabellen.get("mandate_meta") and not set(vorher) - {
+                        "_archiv", f"_archiv/{agent.kanzlei_ordner().name}"})):
                 raise SicherungsFehler("Der Fallordner fehlt oder ist leer, obwohl die "
                                        "Datenbank Fälle enthält")
             _packen(fertig, td, wurzel, aus, tabellen)

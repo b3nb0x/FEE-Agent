@@ -119,12 +119,13 @@ def test_start_bricht_ohne_genaue_proxy_adresse_ab(tmp_path, wert):
 @pytest.mark.parametrize("tls", [False, True])
 def test_jeder_start_setzt_das_vertrauen_und_meldet_fehler(
         test_env, monkeypatch, capsys, proxy_ip, tls):
-    from feeagent import autosicherung, server
+    from feeagent import autosicherung, paperless, server
     starts = []
 
     async def nichts(_):
         pass
     monkeypatch.setattr(autosicherung, "starten", lambda: None)
+    monkeypatch.setattr(paperless, "starten", lambda: None)
     monkeypatch.setattr(server, "_server_gemeinsam", nichts)
     monkeypatch.setattr(uvicorn, "run", lambda app, **k: starts.append(k))
     monkeypatch.setattr(uvicorn, "Config", lambda app, **k: starts.append(k))

@@ -6,7 +6,9 @@ async function loeschen(a, ctx) {
   const ok = await dialog('Fall endgültig löschen', [
     h('div', { class: 'warnung' }, h('strong', {}, 'Das lässt sich nicht rückgängig machen. '),
       'Gelöscht werden alle Dokumente, Fristen, Notizen, Kontakte, Termine, Zeiten und Analysen. '
-      + 'Kopien in Sicherungen, im beA-Posteingang, in Paperless und beim KI-Anbieter bleiben bestehen.'),
+      + 'Für übergebene Kopien in Paperless entsteht ein Löschauftrag. Er läuft im Hintergrund, und bis er erledigt '
+      + 'ist, steht er in der Verwaltung. Kopien in Sicherungen, im beA-Posteingang, beim KI-Anbieter und aus der '
+      + 'früheren Übergabe an Paperless bleiben bestehen.'),
     h('p', { class: 'leise' }, 'Handakten: 6 Jahre ab Ende des Jahres, in dem der Auftrag endete '
       + `(§ 50 BRAO). Richtwert ab der Archivierung: ${datum(a.richtwert)}. Fälle mit Rechnungen sind `
       + '8 Jahre ab Ende des Rechnungsjahres gesperrt. Weitere Pflichten selbst prüfen.'),

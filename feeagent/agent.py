@@ -174,6 +174,12 @@ def mandate_path(slug: str) -> Path:
     return MANDATE_DIR / name
 
 
+def kanzlei_ordner() -> Path:
+    """Rechnungen an die Kanzlei, ohne Fall. Liegt im Archiv, weil dort auch ältere
+    Versionen ihn sichern, aber weder als Fall öffnen noch anlegen oder löschen können."""
+    return MANDATE_DIR / "_archiv" / "kanzlei-rechnungen"
+
+
 def list_mandates() -> list:
     out = []
     if MANDATE_DIR.exists():

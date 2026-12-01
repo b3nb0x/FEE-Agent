@@ -18,6 +18,8 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `sicherung.py` | Sicherungen bauen und prüfen, von Hand und per `--pruefen` (ohne FastAPI) |
 | `autosicherung.py`, `schluessel.py`, `sicherungsziel.py` | Zeitplan und Aufbewahrung, öffentlicher GnuPG-Schlüssel, Zugriff auf das NAS |
 | `unterschrift.py` | Codes, Begrenzung der Versuche und Bildprüfung für Unterschriften |
+| `paperless.py` | Kopien an Paperless übergeben, prüfen, suchen und löschen; die Zustände stehen oben in der Datei |
+| `xmlpruefung.py` | XML ohne DTD lesen und entscheiden, was nie an Paperless darf. Rechnet nur |
 | `datenschutz.py` | Vorlage und Prüfregeln für den Hinweis am Anfrageformular |
 | `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
 | `schema.py` | Tabellen und Migrationen, nur hinzufügend |
@@ -80,7 +82,23 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 17. **Geräteadresse:** Jeder Start in `server.py` nutzt `_proxy()`, denn uvicorn glaubt sonst
     jedem lokalen Programm. `FEE_PROXY_IP` ist genau eine Adresse. Ist sie gesetzt, gelten nur die
     Regeln aus `netconfig.proxy_regeln()`, und jeder Fehler darin sperrt alles.
-18. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+18. **Paperless:** jede Anfrage über `paperless._anfrage()` (feste Adresse, kein Proxy, keine
+    Umleitung, Grenzen für Zeit und Größe), außer der Suche und dem Verbindungstest nur im
+    Hintergrund und nie unter `fall_sperre`. Antworten sind nicht vertrauenswürdig: Typen prüfen,
+    Texte nur über `_kurz()`. Der Hintergrund startet nur in `server.main()`.
+19. **Nie doppelt übergeben:** `db.uebergabe_senden()` speichert „gesendet" **vor** dem Senden.
+    Davor wird immer gesucht, zuerst nach Aufgaben, dann nach Dokumenten und im Papierkorb.
+    Zurück auf „wartet" geht es nur, wenn sicher nichts ankam. Die Datei wird einmal gelesen, und
+    genau dieser Inhalt wird geprüft und gesendet.
+20. **Löschaufträge für Paperless** erzeugt nur der Auslöser `paperless_fall_geloescht`, damit er
+    auch bei älteren Versionen greift, und das erneute Übergeben von Hand (für die alte
+    FEE-ID). `uebergaben` steht deshalb in `FALL_TABELLEN` hinter `mandate_meta`. Aufträge
+    enthalten keine Namen und bleiben auch erledigt stehen. Vor jedem Löschen müssen Besitzer und
+    Titel stimmen. `zugang` bindet jede Zeile an genau ein Paperless.
+21. **Rechnungen an die Kanzlei** liegen in `_archiv/kanzlei-rechnungen`
+    (`agent.kanzlei_ordner()`). Dort sichern sie auch ältere Versionen mit, können sie aber nicht
+    als Fall öffnen. Nicht verschieben. Nie in Suche, Fristen oder KI aufnehmen.
+22. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
 
 ## Docker
 
@@ -107,7 +125,8 @@ Anleitung: [INSTALLATION.md](INSTALLATION.md).
 - **Geheimnisse:** `docker/einrichten.sh` legt sie mit Rechten 0600 an, nie im Abbild oder in
   `.env`. Paperless bekommt sie als Dateien. Beim Start legt es sie auch im Arbeitsspeicher ab
   (tmpfs `/run`) und übergibt sie seinen Prozessen als Umgebungsvariablen. Wer auf dem Server
-  root ist oder Docker steuern darf, kann sie lesen. `geheimnisse/fee-agent/` ist noch
-  leer. Dort liegt später der Zugang zu Paperless, getrennt von dessen Admin-Passwort.
+  root ist oder Docker steuern darf, kann sie lesen. `docker/paperless-verbinden.sh` legt den
+  Zugang eines eingeschränkten Paperless-Nutzers in `geheimnisse/fee-agent/` ab. Nur diesen
+  Ordner sieht FEE-Agent (schreibgeschützt), nie das Admin-Passwort von Paperless.
 - **Paperless** hat keinen gemeinsamen Ordner mit FEE-Agent. Der Plugin-Ordner
   `docker/paperless/` steht wegen der GPL für sich.

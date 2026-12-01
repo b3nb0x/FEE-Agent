@@ -79,7 +79,8 @@ Unterstützte Typen: PDF (Text-Layer + Scan-OCR), Bilder (JPG/PNG/TIFF), Word (d
   einem Neustart gelten laufende Analysen als abgebrochen.
 - **Fristen:** Wiedervorlage und Termine über alle Fälle, Kalenderdatei
 - **Werkzeuge:** RVG-Rechner und Vorlagen
-- **Archiv, Verwaltung** (nur Admin): Wiederherstellen und Löschen, KI-Modell, Kanzleidaten,
+- **Kanzleirechnungen, Archiv, Verwaltung** (nur Admin): Rechnungen an die Kanzlei,
+  Wiederherstellen und Löschen, KI-Modell, Kanzleidaten,
   Nutzer, Sicherung, Protokoll
 - **Mandatsanfrage:** öffentliches Formular unter `/anfrage`, erreichbar nur aus erlaubten Netzen.
   Aus, bis ein Admin einen Datenschutzhinweis freigibt (siehe unten).
@@ -343,8 +344,9 @@ Die Kanzlei prüft die Identität selbst. Eine Unterschrift gibt Cloud-KI nie fr
   Dieses Datum kennt FEE-Agent nicht, er zeigt nur einen Richtwert ab der Archivierung.
   Diese und weitere Pflichten (z. B. § 147 AO, laufende Verfahren, Haftung) selbst prüfen.
 - **Nicht sofort gelöscht werden** Kopien in automatischen Sicherungen (siehe
-  [docs/SICHERUNG.md](docs/SICHERUNG.md)). **Gar nicht gelöscht werden** Kopien in Sicherungen von Hand, im beA-Posteingang, in Paperless, bei
-  KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
+  [docs/SICHERUNG.md](docs/SICHERUNG.md)) und in Paperless. Dafür entstehen Löschaufträge, die
+  bis zur Bestätigung in der „Verwaltung" stehen. **Gar nicht gelöscht werden** Kopien in Sicherungen von Hand, im beA-Posteingang, aus der früheren Übergabe
+  an Paperless (Eingangsordner), bei KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
   enthalten. Auf SSDs und in Dateisystem-Snapshots können Reste bleiben; dagegen hilft
   eine verschlüsselte Festplatte.
 
@@ -415,6 +417,53 @@ offizielle beA-Client benötigt. FEE-Agent übernimmt die Kanzlei-Seite:
 - **Posteingang:** beA-Client legt Nachrichten in `~/bea-inbox/` ab →
   „Posteingang importieren" liest sie als Dokumente ein (inkl. automatischer
   Fristen- und Aktenzeichen-Erkennung).
+
+## Paperless und E-Rechnungen
+
+**E-Rechnungen:** FEE-Agent speichert `.xml`-Dateien unverändert und zeigt ihren Inhalt als Text.
+Externe Inhalte und Entities wertet er nie aus. Kaputte Dateien oder solche mit DOCTYPE bleiben
+ohne Text gespeichert, mit einem Hinweis. **In XML-Dateien gelten nur Daten direkt nach dem Wort
+„Frist" als Frist, bitte selbst prüfen.** Bei PDFs, auch ZUGFeRD, gilt die bisherige Erkennung:
+Dort kann auch ein Rechnungsdatum als ungeprüfter Vorschlag erscheinen. FEE-Agent prüft keine
+Rechnungen.
+
+**Paperless** (nur mit Docker, [Einrichtung](docs/INSTALLATION.md#paperless-einschalten)) bekommt
+auf Wunsch eine Kopie. Das Original bleibt immer in FEE-Agent. Standardmäßig ist die Übergabe
+aus. Schaltet ein Admin sie ein, gilt:
+
+- Jedes **neue** Dokument geht mit seinem **ganzen Inhalt** an Paperless, auch E-Mail-Anhänge,
+  beA-Nachrichten und Rechnungen an die Kanzlei, dazu jeder Suchbegriff. Fall- und Dateinamen
+  werden nicht übertragen, können aber im Inhalt stehen. Vorhandene Dokumente übergibt ein Admin
+  einzeln. Nach dem Ausschalten laufen offene Löschungen weiter.
+- Dateien mit DOCTYPE und XML, das sich nicht sicher prüfen lässt, sendet FEE-Agent nie. Das gilt
+  auch für E-Mails mit HTML-Teil, die eine DOCTYPE-Angabe enthalten. Was Paperless nicht annimmt,
+  steht mit Grund beim Dokument, z. B. Rechnungen im Profil BASIC. Word, Excel und E-Mails lehnt
+  Paperless hier immer ab (gemessen). Admins können nach einer Ablehnung neu übergeben.
+- **„Unklar"** heißt: FEE-Agent weiß nicht sicher, ob es eine richtige Kopie gibt. Er prüft
+  weiter, sendet die Datei aber nie erneut, auch nicht von Hand.
+- **Endgültig gelöschte Fälle:** FEE-Agent löscht die Kopien samt Papierkorb, aber nur, wenn
+  Besitzer und Titel stimmen. Bis alles geprüft ist, bleibt der Auftrag in der „Verwaltung" offen.
+  Überträgt jemand eine Kopie in Paperless an einen anderen Besitzer, sieht FEE-Agent sie nicht
+  mehr. **Eine Löschung kann dann als erledigt gelten, obwohl es die Kopie noch gibt. Deshalb in
+  Paperless nie Besitzer, Titel oder Felder ändern.** Sicherungen von Paperless ändert FEE-Agent nicht.
+- Der tägliche **Abgleich** meldet fehlende, veränderte und nicht zugeordnete Kopien und
+  löscht nichts.
+
+**Rechnungen an die Kanzlei** (Seite „Kanzleirechnungen", nur Admins) gehören zu keinem Fall.
+FEE-Agent speichert sie unverändert, löscht sie nicht und gibt sie nie an eine KI. Aufbewahrung
+bitte mit der Steuerberatung klären.
+
+**⚠️ Nach dem Wiederherstellen** ist Paperless angehalten: Es wird weder gesendet noch gelöscht.
+Starte zuerst den Abgleich, dann „Fortsetzen", dann schalte die Übergabe ein. Bei einer
+Probe-Wiederherstellung nicht fortsetzen.
+
+**⚠️ Zurück zu einer älteren Version:** Sie übergibt, prüft und löscht nichts in Paperless. Löscht
+sie einen Fall, bleibt der Löschauftrag gespeichert und läuft nach dem nächsten Update. Dort
+aufgenommene Dokumente übergibst du danach einzeln. Kanzleirechnungen sind dort unsichtbar,
+bleiben aber gespeichert und in den Sicherungen. Fehlen alle anderen Fallordner, kann die
+automatische Sicherung der älteren Version das wegen dieses Ordners erst mit einer Warnung statt
+mit einem Abbruch melden. **Ihre Sicherungen halten Paperless nicht an** (siehe
+[SICHERUNG.md](docs/SICHERUNG.md#10-zurück-zu-einer-älteren-version)).
 
 ## Docker und NAS
 

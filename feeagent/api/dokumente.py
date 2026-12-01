@@ -1,4 +1,4 @@
-"""Dokumente, Diktat und Paperless."""
+"""Dokumente und Diktat."""
 import shutil
 import tempfile
 from datetime import date
@@ -8,11 +8,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from .. import db, headroom, ocr
+from .. import db, headroom, ocr, paperless
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from ..schutz import upload_lesen
-from .gemeinsam import fall_ordner, nutzer, originale, require_admin, volltext_datei
+from .gemeinsam import fall_ordner, nutzer, originale, volltext_datei
 
 router = APIRouter()
 
@@ -71,28 +71,15 @@ def diktat_api(slug: str, file: UploadFile = File(...)):
     return {"ok": True, "text": text}
 
 
-@router.post("/api/mandates/{slug}/paperless/raus")
-def paperless_raus(slug: str, request: Request, name: str = ""):
-    """Dokument (ohne Name: das neueste) zusätzlich an Paperless-ngx senden."""
-    require_admin(request)
-    p = fall_ordner(slug)
-    from .. import paperless
-    docs = originale(p)
-    f = docs.get(name) if name else max(docs.values(), key=lambda d: d.stat().st_mtime,
-                                        default=None)
-    if not f:
-        raise HTTPException(404 if name else 400, "Dokument nicht gefunden")
-    db.audit(nutzer(request), "paperless", slug, f.name)
-    return paperless.an_paperless_senden(f)
-
-
 @router.get("/api/mandates/{slug}/dokumente")
 def dokumente_liste(slug: str):
     p = fall_ordner(slug)
     docs = sorted(originale(p).values(), key=lambda f: f.stat().st_mtime, reverse=True)
+    kopien = db.uebergaben(slug)
     return [{"name": f.name, "bytes": f.stat().st_size,
              "datum": date.fromtimestamp(f.stat().st_mtime).isoformat(),
-             "text": volltext_datei(p, f) is not None} for f in docs]
+             "text": volltext_datei(p, f) is not None,
+             "paperless": paperless.anzeige(kopien.get(f.name))} for f in docs]
 
 
 @router.get("/api/mandates/{slug}/dokumente/{name}")

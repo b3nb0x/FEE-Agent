@@ -9,7 +9,7 @@ Dieser Ordner ist vom übrigen FEE-Agent getrennt, denn hier gelten andere Lizen
 | `pr14-doctype.patch` | [PR #14](https://github.com/bitbetterde/paperless-ngx-erechnung/pull/14), Commit `b4046049489dfdab241aa76478151b8911b7cdde` aus demselben Projekt. Autor: pipamann. Nur die zwei Quelldateien, ohne Tests, sonst unverändert | GPL-3.0-only |
 | KoSIT-XSLT im Plugin | [KoSIT](https://github.com/itplr-kosit) | Apache-2.0 (laut Plugin) |
 | `saxonche` 12.9.0, Java und Apache FOP | PyPI (Saxonica) und Debian | siehe jeweiliges Paket |
-| `Dockerfile`, `korrigieren.py` | FEE-Agent | Apache-2.0 |
+| `Dockerfile`, `korrigieren.py`, `zugang.py` | FEE-Agent | Apache-2.0 |
 
 Der Text der GPL-3.0 steht in [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0). Plugin und Patch kommen
 **ohne jede Gewährleistung**. Das Abbild wird nur auf dem eigenen Gerät gebaut. Ob und wie

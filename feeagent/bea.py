@@ -71,6 +71,8 @@ def posteingang_importieren(mandate_dir: Path, inbox: Path = None) -> dict:
         neu += 1
         fehlgeschlagen += [{"datei": f"Anhang von {f.name}", "fehler": e}
                            for e in r["anhaenge_fehler"]]
+        if r["hinweis"]:
+            fehlgeschlagen.append({"datei": f.name, "fehler": r["hinweis"]})
         ziel, i = inbox / f"_gelesen_{f.name}", 1
         while ziel.exists():
             ziel = inbox / f"_gelesen_{i}_{f.name}"

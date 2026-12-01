@@ -127,6 +127,38 @@ CREATE TRIGGER IF NOT EXISTS fall_geloescht AFTER DELETE ON mandate_meta
         DELETE FROM unterschrift_codes WHERE mandate=OLD.mandate;
         DELETE FROM unterschriften WHERE mandate=OLD.mandate;
     END;
+-- Übergaben an Paperless, eine je Original. mandate '' = Rechnung an die Kanzlei.
+-- fee_id ist zufällig und in Paperless der Titel. zugang: zu welchem Paperless sie gehört.
+-- Zeiten in Sekunden seit 1970 (0 = noch nicht)
+CREATE TABLE IF NOT EXISTS uebergaben(
+    fee_id TEXT PRIMARY KEY, mandate TEXT NOT NULL, datei TEXT NOT NULL,
+    zustand TEXT NOT NULL CHECK(zustand IN
+        ('wartet','gesendet','vorhanden','abgelehnt','gesperrt','unklar')),
+    zugang TEXT NOT NULL, sha256 TEXT NOT NULL DEFAULT '',
+    task_id TEXT NOT NULL DEFAULT '', paperless_id INTEGER NOT NULL DEFAULT 0,
+    versuche INTEGER NOT NULL DEFAULT 0, fehler TEXT NOT NULL DEFAULT '',
+    hinweis TEXT NOT NULL DEFAULT '', erstellt INTEGER NOT NULL,
+    gesendet INTEGER NOT NULL DEFAULT 0, geprueft INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(mandate, datei));
+-- Löschaufträge für Kopien in Paperless, bewusst ohne Fall- und Dateinamen. Erledigte bleiben
+-- stehen: Taucht eine Kopie später auf, wird ihr Auftrag wieder geöffnet.
+CREATE TABLE IF NOT EXISTS paperless_loeschungen(
+    fee_id TEXT PRIMARY KEY, zugang TEXT NOT NULL,
+    task_id TEXT NOT NULL, paperless_id INTEGER NOT NULL, gesendet INTEGER NOT NULL,
+    erstellt INTEGER NOT NULL, versuche INTEGER NOT NULL DEFAULT 0,
+    fehler TEXT NOT NULL DEFAULT '', geprueft INTEGER NOT NULL DEFAULT 0,
+    geloescht INTEGER NOT NULL DEFAULT 0);
+-- Eigener Auslöser, denn fall_geloescht gibt es in vorhandenen Datenbanken schon ohne dies.
+-- Gilt auch für ältere Versionen. Nur das Löschen eines Falls erzeugt Löschaufträge.
+CREATE TRIGGER IF NOT EXISTS paperless_fall_geloescht AFTER DELETE ON mandate_meta
+    BEGIN
+        INSERT OR IGNORE INTO paperless_loeschungen(fee_id,zugang,task_id,paperless_id,
+                                                    gesendet,erstellt)
+            SELECT fee_id, zugang, task_id, paperless_id, gesendet,
+                   CAST(strftime('%s','now') AS INTEGER)
+            FROM uebergaben WHERE mandate=OLD.mandate;
+        DELETE FROM uebergaben WHERE mandate=OLD.mandate;
+    END;
 CREATE TABLE IF NOT EXISTS datenschutz_fassungen(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL, erstellt_von TEXT NOT NULL, erstellt_am TEXT NOT NULL,

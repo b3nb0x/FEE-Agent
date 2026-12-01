@@ -2,7 +2,7 @@
 import os
 import sys
 
-from . import autosicherung, netconfig
+from . import autosicherung, netconfig, paperless
 from .app import app
 from .schutz import LAN
 
@@ -37,6 +37,7 @@ def main():
         except ValueError as e:
             print(f"FEHLER: Alle Zugriffe sind gesperrt. {e}", file=sys.stderr)
     autosicherung.starten()
+    paperless.starten()
     port = int(os.environ.get("FEE_AGENT_PORT", "8765"))
     cert, key = os.environ.get("FEE_TLS_CERT"), os.environ.get("FEE_TLS_KEY")
     if cert or key:

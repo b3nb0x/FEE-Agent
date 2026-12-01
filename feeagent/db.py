@@ -519,7 +519,8 @@ def meta_set(mandate: str, **felder) -> None:
 # Alle Tabellen mit Falldaten (Protokoll wird gesondert anonymisiert)
 FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
                  "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben",
-                 "unterschrift_codes", "unterschriften")
+                 "unterschrift_codes", "unterschriften",
+                 "uebergaben")  # nach mandate_meta: Erst dessen Auslöser sichert die Löschaufträge
 
 
 def mandat_loeschen(mandate: str, kennung: str) -> None:
@@ -529,6 +530,8 @@ def mandat_loeschen(mandate: str, kennung: str) -> None:
     try:
         c.execute("PRAGMA secure_delete=ON")  # gelöschte Inhalte überschreiben
         with c:
+            # Ohne diese Zeile liefen die Auslöser nicht
+            c.execute("INSERT OR IGNORE INTO mandate_meta(mandate) VALUES(?)", (mandate,))
             for t in FALL_TABELLEN:
                 c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
             c.execute("UPDATE audit SET mandate=?, detail='' WHERE mandate=?",
@@ -910,9 +913,13 @@ def ki_widerrufen(mandate: str, nutzer: str, grund: str) -> int:
 
 
 def altdaten_entfernen(mandate: str) -> None:
-    """Für neu angelegte Fälle: Eine ältere Version löscht diese Tabellen nicht mit."""
+    """Für neu angelegte Fälle: Eine ältere Version löscht diese Tabellen nicht mit.
+
+    Für Übergaben entsteht hier kein Löschauftrag, denn niemand hat das Löschen bestätigt:
+    Ihre Kopien können die letzten sein. Der Abgleich meldet sie als nicht zugeordnet.
+    """
     with conn() as c:
-        for t in ("ki_freigaben", "unterschrift_codes", "unterschriften"):
+        for t in ("ki_freigaben", "unterschrift_codes", "unterschriften", "uebergaben"):
             c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
 
 
@@ -954,25 +961,29 @@ _AUTOSICHERUNG = {"schluessel": "", "fingerabdruck": "", "ablauf": 0, "bestaetig
                   "warnung": "", "unbekannt": 0}
 
 
-def _autosicherung(c) -> dict:
-    r = c.execute("SELECT value FROM settings WHERE key='autosicherung'").fetchone()
-    return {**_AUTOSICHERUNG, **(json.loads(r[0]) if r else {})}
+def _json_wert(c, key: str, standard: dict) -> dict:
+    r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return {**standard, **(json.loads(r[0]) if r else {})}
+
+
+def _json_aendern(key: str, standard: dict, aendern):
+    """aendern(cfg) passt die Einstellungen in einer Transaktion an; liefert dessen Ergebnis."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        cfg = _json_wert(c, key, standard)
+        ergebnis = aendern(cfg)
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                  (key, json.dumps(cfg)))
+    return ergebnis
 
 
 def autosicherung() -> dict:
     with conn() as c:
-        return _autosicherung(c)
+        return _json_wert(c, "autosicherung", _AUTOSICHERUNG)
 
 
 def autosicherung_aendern(aendern):
-    """aendern(cfg) passt die Einstellungen in einer Transaktion an; liefert dessen Ergebnis."""
-    with conn() as c:
-        c.execute("BEGIN IMMEDIATE")
-        cfg = _autosicherung(c)
-        ergebnis = aendern(cfg)
-        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('autosicherung',?)",
-                  (json.dumps(cfg),))
-    return ergebnis
+    return _json_aendern("autosicherung", _AUTOSICHERUNG, aendern)
 
 
 def sicherungen() -> list:
@@ -1147,3 +1158,154 @@ def unterschrift_widerrufen(uid: int, mandate: str, nutzer: str) -> bool:
                   (_jetzt(), nutzer, uid))
         _audit(c, nutzer, "unterschrift-widerrufen", mandate, f"#{uid}: {r[0]}, {r[1]}")
     return True
+
+
+# ------------------------------------------------------------------ Paperless
+
+_PAPERLESS = {"aktiv": False, "zugang": "", "angehalten": False, "abgleich": None}
+_UEBERGABE = ("fee_id", "mandate", "datei", "zustand", "zugang", "sha256", "task_id",
+              "paperless_id", "versuche", "fehler", "hinweis", "erstellt", "gesendet", "geprueft")
+_LOESCHUNG = ("fee_id", "zugang", "task_id", "paperless_id", "gesendet", "erstellt",
+              "versuche", "fehler", "geprueft", "geloescht")
+# Nach jeder Prüfung länger warten (höchstens eine Stunde). So hält ein Problemfall die
+# anderen nicht auf. Zeiten in der Zukunft: Die Uhr wurde verstellt.
+_FAELLIG = ("(geprueft + MIN(3600, 10 * versuche) <= unixepoch() OR geprueft > unixepoch()) "
+            "ORDER BY geprueft, erstellt LIMIT 20")
+
+
+def paperless() -> dict:
+    with conn() as c:
+        return _json_wert(c, "paperless", _PAPERLESS)
+
+
+def paperless_aendern(aendern):
+    return _json_aendern("paperless", _PAPERLESS, aendern)
+
+
+def _uebergaben(c, wo: str, *werte) -> list:
+    return [dict(zip(_UEBERGABE, r)) for r in c.execute(
+        f"SELECT {', '.join(_UEBERGABE)} FROM uebergaben WHERE {wo}", werte)]
+
+
+def _loeschungen(c, wo: str, *werte) -> list:
+    return [dict(zip(_LOESCHUNG, r)) for r in c.execute(
+        f"SELECT {', '.join(_LOESCHUNG)} FROM paperless_loeschungen WHERE {wo}", werte)]
+
+
+def uebergaben(mandate: str) -> dict:
+    """Dateiname → Übergabe."""
+    with conn() as c:
+        return {u["datei"]: u for u in _uebergaben(c, "mandate=?", mandate)}
+
+
+def uebergabe(fee_id: str) -> dict | None:
+    with conn() as c:
+        return next(iter(_uebergaben(c, "fee_id=?", fee_id)), None)
+
+
+def paperless_alles() -> tuple:
+    """(Übergaben, Löschaufträge) als gemeinsamer Stand: Beim Löschen eines Falls wird
+    aus einer Übergabe ein Löschauftrag."""
+    with conn() as c:
+        c.execute("BEGIN")
+        return _uebergaben(c, "1 ORDER BY erstellt"), _loeschungen(c, "1 ORDER BY erstellt")
+
+
+def uebergaben_faellig(zugang: str, senden: bool) -> list:
+    zustaende = "'gesendet','unklar'" + (",'wartet'" if senden else "")
+    with conn() as c:
+        return _uebergaben(c, f"zugang=? AND zustand IN ({zustaende}) AND {_FAELLIG}", zugang)
+
+
+def loeschungen_faellig(zugang: str) -> list:
+    with conn() as c:
+        return _loeschungen(c, f"zugang=? AND geloescht=0 AND {_FAELLIG}", zugang)
+
+
+def paperless_sofort() -> None:
+    """Alles Offene gilt sofort wieder als fällig, z. B. nach einem behobenen Fehler."""
+    with conn() as c:
+        c.execute("UPDATE uebergaben SET versuche=0 WHERE zustand<>'vorhanden'")
+        c.execute("UPDATE paperless_loeschungen SET versuche=0 WHERE geloescht=0")
+
+
+def uebergabe_neu(mandate: str, datei: str, fee_id: str, nutzer: str = "") -> bool:
+    """Original vormerken. False = ausgeschaltet, oder es gibt schon eine Übergabe.
+
+    Der Aufrufer hält fall_sperre und hat darunter geprüft, dass der Fall aktiv ist.
+    Mit nutzer (von Hand) ersetzt sie eine abgelehnte oder gesperrte Übergabe. Für deren
+    FEE-ID entsteht ein Löschauftrag, falls doch noch eine Kopie auftaucht.
+    """
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        cfg = _json_wert(c, "paperless", _PAPERLESS)
+        if not cfg["aktiv"]:
+            return False
+        for alt in _uebergaben(c, "mandate=? AND datei=?", mandate, datei):
+            if not nutzer or alt["zustand"] not in ("abgelehnt", "gesperrt"):
+                return False
+            c.execute("INSERT INTO paperless_loeschungen(fee_id,zugang,task_id,paperless_id,"
+                      "gesendet,erstellt) SELECT fee_id,zugang,task_id,paperless_id,gesendet,"
+                      "unixepoch() FROM uebergaben WHERE fee_id=?", (alt["fee_id"],))
+            c.execute("DELETE FROM uebergaben WHERE fee_id=?", (alt["fee_id"],))
+        if mandate:  # der Auslöser für Löschaufträge braucht diese Zeile
+            c.execute("INSERT OR IGNORE INTO mandate_meta(mandate) VALUES(?)", (mandate,))
+        c.execute("INSERT INTO uebergaben(fee_id,mandate,datei,zustand,zugang,erstellt) "
+                  "VALUES(?,?,?,'wartet',?,unixepoch())", (fee_id, mandate, datei, cfg["zugang"]))
+        if nutzer:
+            _audit(c, nutzer, "paperless-vorgemerkt", mandate, datei)
+    return True
+
+
+def uebergabe_senden(fee_id: str, sha256: str) -> bool:
+    """Direkt vor dem Senden. Danach gilt die Datei als vielleicht angekommen."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        cfg = _json_wert(c, "paperless", _PAPERLESS)
+        return cfg["aktiv"] and not cfg["angehalten"] and c.execute(
+            "UPDATE uebergaben SET zustand='gesendet', sha256=?, gesendet=unixepoch(), "
+            "fehler='', versuche=0, geprueft=unixepoch() WHERE fee_id=? AND zustand='wartet'",
+            (sha256, fee_id)).rowcount > 0
+
+
+def uebergabe_setzen(u: dict, **felder) -> None:
+    """Nur ändern, wenn u noch den gelesenen Zustand hat. Ein neuer Zustand kommt ins Protokoll.
+
+    Alles in einer Transaktion: Wurde der Fall inzwischen gelöscht, darf auch kein
+    Protokolleintrag mit seinem Namen mehr entstehen.
+    """
+    if (neu := felder.get("zustand", u["zustand"])) != u["zustand"]:
+        felder["versuche"] = 0
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        if c.execute(f"UPDATE uebergaben SET {', '.join(f + '=?' for f in felder)} "
+                     "WHERE fee_id=? AND zustand=?",
+                     (*felder.values(), u["fee_id"], u["zustand"])).rowcount:
+            if neu != u["zustand"]:
+                _audit(c, "System", f"paperless-{neu}", u["mandate"], u["datei"])
+        elif "task_id" in felder:  # Fall während des Sendens gelöscht
+            c.execute("UPDATE paperless_loeschungen SET task_id=? WHERE fee_id=?",
+                      (felder["task_id"], u["fee_id"]))
+
+
+def geprueft(tabelle: str, fee_id: str) -> None:
+    """Vor jedem Versuch, damit ein Absturz nicht immer denselben Eintrag trifft."""
+    assert tabelle in ("uebergaben", "paperless_loeschungen")
+    with conn() as c:
+        c.execute(f"UPDATE {tabelle} SET versuche=versuche+1, geprueft=unixepoch() "
+                  "WHERE fee_id=?", (fee_id,))
+
+
+def loeschung_setzen(fee_id: str, fehler: str = "", geloescht: bool = False) -> None:
+    with conn() as c:
+        c.execute("UPDATE paperless_loeschungen SET fehler=?, geloescht=? * unixepoch() "
+                  "WHERE fee_id=?", (fehler, geloescht, fee_id))
+        if geloescht:
+            _audit(c, "System", "paperless-geloescht", "", fee_id)
+
+
+def loeschung_wieder_oeffnen(fee_id: str) -> None:
+    with conn() as c:
+        c.execute("UPDATE paperless_loeschungen SET geloescht=0, versuche=0, "
+                  "fehler='Eine Kopie ist nachträglich aufgetaucht' "
+                  "WHERE fee_id=? AND geloescht>0", (fee_id,))

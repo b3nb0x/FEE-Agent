@@ -354,10 +354,10 @@ def test_bea_import_fehler_bleibt_ungelesen(tmp_path):
     (md / "eingang").mkdir(parents=True)
     inbox.mkdir()
     (inbox / "gut.eml").write_text("Subject: A\n\nText")
-    (inbox / "xjustiz.xml").write_text("<x/>")
+    (inbox / "kaputt.msg").write_text("x")
     r = bea.posteingang_importieren(md, inbox)
-    assert r["neu"] == 1 and r["fehlgeschlagen"][0]["datei"] == "xjustiz.xml"
-    assert sorted(p.name for p in inbox.iterdir()) == ["_gelesen_gut.eml", "xjustiz.xml"]
+    assert r["neu"] == 1 and r["fehlgeschlagen"][0]["datei"] == "kaputt.msg"
+    assert sorted(p.name for p in inbox.iterdir()) == ["_gelesen_gut.eml", "kaputt.msg"]
     (inbox / "gut.eml").write_text("Subject: B\n\nAnderer Text")  # gleicher Name, neue Nachricht
     assert bea.posteingang_importieren(md, inbox)["neu"] == 1
     assert len(list(inbox.glob("_gelesen_*"))) == 2

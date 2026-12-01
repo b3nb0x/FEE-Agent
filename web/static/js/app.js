@@ -6,6 +6,7 @@ import archiv from './seiten/archiv.js';
 import faelle from './seiten/faelle.js';
 import fall from './seiten/fall.js';
 import fristen from './seiten/fristen.js';
+import kanzleirechnungen from './seiten/kanzleirechnungen.js';
 import passwort from './seiten/passwort.js';
 import suche from './seiten/suche.js';
 import verwaltung from './seiten/verwaltung.js';
@@ -19,6 +20,7 @@ const SEITEN = {
   suche: [suche, ''],
   passwort: [() => passwort({ fertig: passwortGeaendert }), ''],
   werkzeuge: [werkzeuge, 'Werkzeuge'],
+  kanzleirechnungen: [kanzleirechnungen, 'Kanzleirechnungen', true],
   archiv: [archiv, 'Archiv', true],
   verwaltung: [verwaltung, 'Verwaltung', true],
 };
@@ -60,10 +62,12 @@ function setzeWarnung(texte) {
   warnung.hidden = !text;
 }
 
-// Auf jeder Seite, aber nur für Admins. Liest nur den gespeicherten Stand, nie das NAS.
-function pruefeSicherung(signal) {
+// Auf jeder Seite, aber nur für Admins. Liest nur den gespeicherten Stand, nie NAS oder Paperless.
+async function pruefeWarnungen(signal) {
   if (!istAdmin() || zustand.nutzer.startpasswort) { setzeWarnung([]); return; }
-  lesen('/api/sicherung/status', signal).then(s => setzeWarnung(s.warnungen), () => {});
+  const status = await Promise.allSettled(['/api/sicherung/status', '/api/paperless/status']
+    .map(url => lesen(url, signal)));
+  if (!signal.aborted) setzeWarnung(status.flatMap(s => s.value?.warnungen || []));
 }
 
 async function zeige() {
@@ -73,7 +77,7 @@ async function zeige() {
   dialogeSchliessen();
   document.title = 'FEE-Agent';  // nie den Namen des vorigen Falls stehen lassen
   inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
-  pruefeSicherung(a.signal);
+  pruefeWarnungen(a.signal);
   if (!zustand.nutzer || zustand.nutzer.startpasswort) {
     kopf.hidden = true;
     kopf.replaceChildren();

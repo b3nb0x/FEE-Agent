@@ -330,3 +330,11 @@ dort aufräumen. Entferne deshalb vor dem Start `FEE_BACKUP_EXTERN`.
 deshalb vorher und danach regelmäßig von Hand. Ältere Versionen merken sich auch keine
 gelöschten Fälle für den Hinweis „Löschung in Sicherungen noch offen". Nach der Rückkehr zu
 dieser Version läuft die Automatik weiter, wenn sie vorher eingeschaltet war.
+
+**Paperless:** Ab der Version mit Paperless-Anbindung ist Paperless in jeder Sicherung angehalten
+(siehe [README](../README.md#paperless-und-e-rechnungen)). Das gilt nicht für reine Dateikopien
+der Datenbank und nicht für Sicherungen, die eine ältere Version nach einer Rückkehr erstellt.
+Stellst du eine solche mit der neuen Version wieder her, zuerst den Zugang
+`geheimnisse/fee-agent/paperless.json` beiseitelegen, erst danach FEE-Agent starten und die Übergabe
+ausschalten. **Mit dem Zugang laufen auch offene Löschaufträge sofort weiter.** Bei einer Probe
+darf der Zugang nie vorhanden sein.

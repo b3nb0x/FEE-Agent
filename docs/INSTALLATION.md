@@ -1,7 +1,7 @@
 # Installation mit Docker
 
-> **⚠️ Noch keine Freigabe für echte Mandate.** Bitte nur mit erfundenen Daten testen. Es fehlen
-> noch die Anbindung von Paperless an FEE-Agent und die **gemeinsame Sicherung**. Die Sicherung
+> **⚠️ Noch keine Freigabe für echte Mandate.** Bitte nur mit erfundenen Daten testen. Es fehlt
+> noch die **gemeinsame Sicherung**. Die Sicherung
 > in der „Verwaltung" enthält nur FEE-Agent, nicht Paperless, die Zertifikate oder die Geheimnisse.
 
 ```
@@ -128,17 +128,37 @@ docker compose build
 docker compose up -d --wait
 ```
 
-Paperless ist im Netzwerk **nicht** erreichbar und hat kein Internet. Bis zur Anbindung an
-FEE-Agent lassen sich damit nur Start und Betrieb testen. Der Knopf „An Paperless"
-funktioniert noch nicht. E-Mail-Abruf, Update-Prüfung, KI und Eingangsordner sind aus. Doppelte
+Dann einmal verbinden, mit `sudo`, wenn auch `einrichten.sh` es verlangte:
+
+```bash
+docker/paperless-verbinden.sh
+```
+
+Das Skript legt in Paperless das Feld „FEE-ID" und den Nutzer `fee-agent` an. Dieser hat nur fünf
+Rechte, kein Passwort und ist kein Admin. Sein Token landet in
+`geheimnisse/fee-agent/paperless.json` und wird nicht angezeigt. Das Admin-Passwort braucht das
+Skript nicht. Es darf mehrmals laufen: Ein gültiger Token bleibt, ein ungültiger wird
+ersetzt. Gibt es schon ein anderes Feld oder einen anderen Nutzer mit diesem Namen, bricht es ab
+und ändert nichts.
+
+Danach in FEE-Agent: „Verwaltung" → „Paperless" → „Verbindung testen" und dann „Übergabe
+einschalten". Was dabei übertragen wird und was die Zustände bedeuten, steht in der
+[README](../README.md#paperless-und-e-rechnungen).
+
+**Der Wechsel auf ein anderes, leeres Paperless ist noch nicht vorgesehen.** FEE-Agent sendet und
+löscht dort nichts, denn sonst gälten Löschungen als bestätigt, obwohl es die alten Kopien noch
+gibt. `paperless.json` deshalb nie von Hand ändern oder löschen, um das zu umgehen.
+
+Paperless ist im Netzwerk **nicht** erreichbar und hat kein Internet. E-Mail-Abruf, Update-Prüfung, KI und Eingangsordner sind aus. Doppelte
 Dateien werden bewusst nicht abgelehnt, denn dieselbe Datei kann in zwei Fällen liegen.
 `PAPERLESS_OCR_LANGUAGES` nicht setzen: Das würde beim Start Pakete nachladen.
 
 **`geheimnisse/` gehört fest zu den Paperless-Daten.** Geht der Ordner verloren und legt
 `einrichten.sh` neue Werte an, behält der vorhandene Paperless-Admin sein **altes** Passwort.
 
-Zum Ausschalten **zuerst** `docker compose stop paperless valkey` ausführen und dann das `#`
-wieder eintragen.
+Zum Ausschalten **zuerst** in FEE-Agent die Übergabe ausschalten und warten, bis es keine offenen
+Löschungen mehr gibt. Danach `docker compose stop paperless valkey` ausführen und das `#` wieder
+eintragen. Sonst bleiben Löschaufträge offen, und FEE-Agent warnt.
 
 ## KI auf einem eigenen Rechner oder in der Cloud
 
@@ -245,6 +265,7 @@ dazukam, fehlt dort. **Nie beide gleichzeitig nutzen.**
 | Zertifikatswarnung | Nicht anmelden. CA und Fingerabdruck auf dem Gerät prüfen |
 | Fehler 502 | `docker compose ps` und `docker compose logs fee-agent` ansehen |
 | Ein großer Scan schlägt fehl | `FEE_TMP_GROESSE` erhöhen, wenn genug Arbeitsspeicher da ist |
+| Paperless „lehnt den Zugang ab" oder „ist nicht eingerichtet" | `docker/paperless-verbinden.sh` ausführen |
 | Bau von Paperless bricht bei `korrigieren.py` oder `saxonche` ab | Nicht umgehen, siehe [docker/paperless/README.md](../docker/paperless/README.md) |
 
 Protokolle können IP-Adressen, Fallnamen und Portal-Links enthalten. Nicht ungeprüft weitergeben.

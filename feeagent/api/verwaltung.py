@@ -5,8 +5,8 @@ import time
 
 from fastapi import APIRouter, Request
 
-from .. import agent, db
-from .gemeinsam import nutzer, require_admin
+from .. import agent, db, paperless
+from .gemeinsam import nutzer, originale, require_admin, volltext_datei
 
 router = APIRouter()
 
@@ -40,6 +40,30 @@ def suche_api(q: str = ""):
     return treffer
 
 
+@router.get("/api/suche/paperless")
+def suche_paperless(q: str = ""):
+    """Ergänzt /api/suche. Eigene Abfrage, damit die eigenen Treffer nie auf Paperless warten."""
+    if len(q) < 3:
+        return {"treffer": [], "hinweis": ""}
+    r = paperless.suche(q)
+    rx = re.compile(re.escape(q), re.I)
+    aktiv = [m["slug"] for m in agent.list_mandates()]  # ohne Archiv
+    treffer = []
+    for u, kontext in r["treffer"]:
+        if u["mandate"] not in aktiv:
+            continue  # archiviert oder eine Rechnung an die Kanzlei
+        ordner = agent.mandate_path(u["mandate"])
+        original = originale(ordner).get(u["datei"])
+        if not original:
+            continue
+        eigener = volltext_datei(ordner, original)
+        if eigener and rx.search(eigener.read_text(encoding="utf-8", errors="replace")):
+            continue  # steht schon in den eigenen Treffern
+        treffer.append({"mandate": u["mandate"], "datei": f"{u['datei']} (Paperless)",
+                        "kontext": kontext})
+    return {"treffer": treffer, "hinweis": r["hinweis"]}
+
+
 @router.get("/api/export")
 def export_api(request: Request):
     """Vollständiger Datenexport (offenes Format: JSON + Mandatsordner als ZIP-Pfad)."""
@@ -49,7 +73,8 @@ def export_api(request: Request):
         for t in ("settings", "users", "fristen", "kontakte", "zeiten",
                   "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "empfaenger", "analysen",
                   "ki_freigaben", "unterschrift_texte", "unterschriften",
-                  "datenschutz_fassungen", "audit"):
+                  "datenschutz_fassungen", "uebergaben", "paperless_loeschungen",
+                  "audit"):
             cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
             daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]
     daten["settings"] = [s for s in daten["settings"] if s["key"] in EXPORT_EINSTELLUNGEN]
