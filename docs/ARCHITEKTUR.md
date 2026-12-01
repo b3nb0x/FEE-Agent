@@ -16,6 +16,8 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `analysen.py`, `agent.py` | KI-Analysen im Hintergrund, Aufrufe der Subagenten |
 | `freigabe.py` | Regeln für KI-Ziele und Cloud-Freigaben. Rechnet nur, ohne Datenbankzugriff |
 | `sicherung.py` | Sicherungen bauen und prüfen, von Hand und per `--pruefen` (ohne FastAPI) |
+| `gesamtsicherung.py` | Archiv der ganzen Docker-Installation schreiben, prüfen und zurückspielen, läuft in Hilfscontainern. FEE-Agent selbst liest daraus nur den Zeitpunkt der letzten Sicherung |
+| `gesundheit.py` | Funktionsprüfung für Docker: Server und Datenbank, nur lesend |
 | `autosicherung.py`, `schluessel.py`, `sicherungsziel.py` | Zeitplan und Aufbewahrung, öffentlicher GnuPG-Schlüssel, Zugriff auf das NAS |
 | `unterschrift.py` | Codes, Begrenzung der Versuche und Bildprüfung für Unterschriften |
 | `paperless.py` | Kopien an Paperless übergeben, prüfen, suchen und löschen; die Zustände stehen oben in der Datei |
@@ -98,7 +100,21 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 21. **Rechnungen an die Kanzlei** liegen in `_archiv/kanzlei-rechnungen`
     (`agent.kanzlei_ordner()`). Dort sichern sie auch ältere Versionen mit, können sie aber nicht
     als Fall öffnen. Nicht verschieben. Nie in Suche, Fristen oder KI aufnehmen.
-22. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+22. **Gesamtsicherung:** Nur die Host-Skripte steuern Docker, FEE-Agent nie. `sichern.sh` fasst das
+    NAS im Stillstand nicht an und startet immer genau die vorher laufenden Container
+    (nach ID, ohne sie neu zu erstellen). Ob Paperless fertig ist, entscheiden Valkey und
+    Worker in der Reihenfolge Warteschlange → reserviert → in Arbeit, nie die Paperless-Datenbank.
+    Danach prüft `sichern.sh` den stehenden Valkey-Bestand noch einmal.
+23. **Wiederherstellen:** Das Archiv ist nicht vertrauenswürdig und wird zweimal vollständig geprüft.
+    Alles wird ohne `tarfile.extract()` angelegt, nur Dateien und Ordner. Die Volumes gehören root
+    (0700), bis `freigeben()` als letzter Schritt läuft. `sicherung.anhalten()` gilt für
+    jede Kopie und jede wiederhergestellte FEE-Datenbank. Was neu von selbst läuft, muss
+    dort und in `docker-compose.probe.yml` aus sein. `.env` nie übernehmen, nur daneben legen.
+24. **Statusseite:** nur Zahlen, Zeiten und Fehlertexte ohne Namen. Sie hält keine Sperre, ändert
+    nichts und berührt nie das NAS. Paperless fragt sie nur über `paperless.erreichbar()`
+    (3 Sekunden, höchstens zwei gleichzeitig). `gesamtsicherung.json` ist nie in einem Archiv und
+    darf nie daraus wiederhergestellt werden.
+25. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
 
 ## Docker
 
@@ -128,5 +144,16 @@ Anleitung: [INSTALLATION.md](INSTALLATION.md).
   root ist oder Docker steuern darf, kann sie lesen. `docker/paperless-verbinden.sh` legt den
   Zugang eines eingeschränkten Paperless-Nutzers in `geheimnisse/fee-agent/` ab. Nur diesen
   Ordner sieht FEE-Agent (schreibgeschützt), nie das Admin-Passwort von Paperless.
+- **Hilfscontainer** für Sicherung und Wiederherstellung nutzen nur vorhandene Abbilder, ohne
+  Netz (`--network none`), schreibgeschützt, ohne Docker-Protokoll und mit `no-new-privileges`:
+
+  | Schritt | Benutzer | Rechte | Warum |
+  |---|---|---|---|
+  | Sichern: Größe, Archiv, Schlüssel ohne laufenden FEE-Agent | root | `DAC_READ_SEARCH` | Liest Dateien von 1000, 999 und root. Darf mit diesem Recht nichts schreiben. Alle Daten sind nur lesend eingehängt |
+  | Valkey-Bestand prüfen | 999 | keine | Eigener Prozess ohne Netz, Volume nur lesend |
+  | Ziel prüfen, Datei ablegen | 1000 | keine | Nur der Zielordner ist beschreibbar, wie bei der Automatik |
+  | Archiv prüfen | 1000 | keine | Archiv über die Eingabe, beschreibbar ist nur der Arbeitsordner |
+  | Entpacken und freigeben | root | `CHOWN` | Stellt die Eigentümer wieder her, nur neue Volumes sind eingehängt. Rechte werden vor dem Eigentümer gesetzt, deshalb reicht das |
+
 - **Paperless** hat keinen gemeinsamen Ordner mit FEE-Agent. Der Plugin-Ordner
   `docker/paperless/` steht wegen der GPL für sich.

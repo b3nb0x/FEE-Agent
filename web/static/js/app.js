@@ -8,6 +8,7 @@ import fall from './seiten/fall.js';
 import fristen from './seiten/fristen.js';
 import kanzleirechnungen from './seiten/kanzleirechnungen.js';
 import passwort from './seiten/passwort.js';
+import status from './seiten/status.js';
 import suche from './seiten/suche.js';
 import verwaltung from './seiten/verwaltung.js';
 import werkzeuge from './seiten/werkzeuge.js';
@@ -22,6 +23,7 @@ const SEITEN = {
   werkzeuge: [werkzeuge, 'Werkzeuge'],
   kanzleirechnungen: [kanzleirechnungen, 'Kanzleirechnungen', true],
   archiv: [archiv, 'Archiv', true],
+  status: [status, 'Status', true],
   verwaltung: [verwaltung, 'Verwaltung', true],
 };
 

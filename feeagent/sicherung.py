@@ -178,22 +178,27 @@ def _tabellen(c: sqlite3.Connection) -> dict:
             for n in namen}
 
 
+def anhalten(c: sqlite3.Connection) -> None:
+    """Nur für Kopien und wiederhergestellte Datenbanken: Nichts darf von selbst weiterlaufen."""
+    with c:
+        # Wiederherstellen darf keine Cloud-Freigabe zurückbringen
+        c.execute("UPDATE ki_freigaben SET widerrufen_von='System', widerrufen_am=?, "
+                  "grund='Sicherungskopie' WHERE widerrufen_am=''",
+                  (time.strftime("%Y-%m-%d %H:%M:%S"),))
+        # Sonst schriebe eine Probe-Wiederherstellung auf das echte Ziel und räumte dort auf
+        c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
+                  "'$.aktiv_seit', 0) WHERE key='autosicherung'")
+        # Ebenso Paperless: weder senden noch löschen, bis ein Admin fortsetzt
+        c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
+                  "'$.angehalten', json('true')) WHERE key='paperless'")
+
+
 def _db_kopie(kopie: Path) -> dict:
     """Datenbank konsistent kopieren, auch im Betrieb; liefert die Zeilen je Tabelle."""
     kopie.unlink(missing_ok=True)
     with closing(db.conn()) as quelle, closing(sqlite3.connect(kopie)) as c:
         quelle.backup(c)
-        # Nur in der Kopie: Wiederherstellen darf keine Cloud-Freigabe zurückbringen
-        with c:
-            c.execute("UPDATE ki_freigaben SET widerrufen_von='System', widerrufen_am=?, "
-                      "grund='Sicherungskopie' WHERE widerrufen_am=''",
-                      (time.strftime("%Y-%m-%d %H:%M:%S"),))
-            # Sonst schriebe eine Probe-Wiederherstellung auf das echte Ziel und räumte dort auf
-            c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
-                      "'$.aktiv_seit', 0) WHERE key='autosicherung'")
-            # Ebenso Paperless: weder senden noch löschen, bis ein Admin fortsetzt
-            c.execute("UPDATE settings SET value=json_set(value, '$.aktiv', json('false'), "
-                      "'$.angehalten', json('true')) WHERE key='paperless'")
+        anhalten(c)
         if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise SicherungsFehler("Datenbank ist beschädigt – keine Sicherung erstellt")
         return _tabellen(c)

@@ -19,6 +19,7 @@ from .api import (
     portal,
     schriftverkehr,
     sicherung,
+    status,
     unterschrift,
     verwaltung,
     zugang,
@@ -39,7 +40,7 @@ app.middleware("http")(schutz.sicherheits_header)
 
 for modul in (zugang, einstellungen, faelle, fristen, dokumente, ki, abrechnung,
               schriftverkehr, portal, verwaltung, datenschutz, sicherung,
-              unterschrift, paperless):
+              unterschrift, paperless, status):
     app.include_router(modul.router)
 
 

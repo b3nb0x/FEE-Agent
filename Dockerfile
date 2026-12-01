@@ -33,7 +33,6 @@ VOLUME ["/data"]
 EXPOSE 8765
 USER fee
 
-# 403 heißt: Der Server läuft, und die Netzsperre weist den Container selbst ab
-HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --start-interval=2s CMD ["python", "-c", \
-    "import http.client as h, os; c = h.HTTPConnection(os.environ['FEE_BIND'], int(os.environ['FEE_AGENT_PORT']), timeout=5); c.request('GET', '/'); raise SystemExit(c.getresponse().status not in (200, 403))"]
+HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --start-interval=2s \
+    CMD ["python", "-m", "feeagent.gesundheit"]
 CMD ["python", "-m", "feeagent.server"]

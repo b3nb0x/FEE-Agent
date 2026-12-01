@@ -37,7 +37,7 @@ Dann im Browser öffnen: **http://localhost:8765**
 Vor der ersten Anmeldung den [ersten Admin anlegen](#konten-und-passwörter).
 
 **Mit Docker** (HTTPS, auf Wunsch mit Paperless): [docs/INSTALLATION.md](docs/INSTALLATION.md).
-**⚠️ Noch keine Freigabe für echte Mandate, die gemeinsame Sicherung folgt.**
+**⚠️ Noch keine Freigabe für echte Mandate.** [Gesamtsicherung und offene Tests](docs/SICHERUNG.md#13-getestet-und-nicht-getestet).
 
 **Modell einbinden** (Seite „Verwaltung"). Lokale Modelle und Cloud-Modelle haben getrennte
 Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freigeben):
@@ -346,11 +346,22 @@ Die Kanzlei prüft die Identität selbst. Eine Unterschrift gibt Cloud-KI nie fr
 - **Nicht sofort gelöscht werden** Kopien in automatischen Sicherungen (siehe
   [docs/SICHERUNG.md](docs/SICHERUNG.md)) und in Paperless. Dafür entstehen Löschaufträge, die
   bis zur Bestätigung in der „Verwaltung" stehen. **Gar nicht gelöscht werden** Kopien in Sicherungen von Hand, im beA-Posteingang, aus der früheren Übergabe
-  an Paperless (Eingangsordner), bei KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
+  an Paperless (Eingangsordner), in Gesamtsicherungen, bei KI-Anbietern und in heruntergeladenen Dateien. Auch Serverprotokolle können Kurznamen
   enthalten. Auf SSDs und in Dateisystem-Snapshots können Reste bleiben; dagegen hilft
   eine verschlüsselte Festplatte.
 
 ## Sicherung und Wiederherstellung
+
+**Mit Docker und Paperless reicht die FEE-Sicherung allein nicht.** `docker/sichern.sh` sichert
+zusätzlich FEE-Agent, Paperless, Valkey, `geheimnisse/` und `.env` als gemeinsamen Stand
+(ohne Caddys CA). `docker/wiederherstellen.sh` spielt eine solche Gesamtsicherung nur in eine
+leere Installation zurück, zunächst als Probe:
+[Gesamtsicherung](docs/SICHERUNG.md#11-gesamtsicherung-mit-docker) und
+[Notfallplan zum Ausdrucken](docs/NOTFALLPLAN.md). **Nie von Hand entpacken:** Darin ist die
+FEE-Datenbank noch nicht angehalten. Die folgenden Schritte gelten nur für FEE-Sicherungen.
+
+Auf der Seite **„Status"** sehen Admins den Zustand von FEE-Agent und Paperless, den freien
+Speicher, offene Übergaben und Löschungen und das Alter der Sicherungen.
 
 „Sicherung erstellen" (nur Admin) legt Datenbank und alle Mandate samt Archiv als
 ZIP neben die Datenbank in `sicherungen/` (`FEE_BACKUP_DIR`), auch wenn die
@@ -445,7 +456,8 @@ aus. Schaltet ein Admin sie ein, gilt:
   Besitzer und Titel stimmen. Bis alles geprüft ist, bleibt der Auftrag in der „Verwaltung" offen.
   Überträgt jemand eine Kopie in Paperless an einen anderen Besitzer, sieht FEE-Agent sie nicht
   mehr. **Eine Löschung kann dann als erledigt gelten, obwohl es die Kopie noch gibt. Deshalb in
-  Paperless nie Besitzer, Titel oder Felder ändern.** Sicherungen von Paperless ändert FEE-Agent nicht.
+  Paperless nie Besitzer, Titel oder Felder ändern.** Gelöschte Kopien stehen weiter in älteren
+  Gesamtsicherungen.
 - Der tägliche **Abgleich** meldet fehlende, veränderte und nicht zugeordnete Kopien und
   löscht nichts.
 

@@ -52,11 +52,13 @@ services:
       FEE_BIND: ${FEE_DOCKER_PRAEFIX:-10.231.77}.19
       FEE_PAPERLESS_URL: http://paperless:8000
       FEE_PAPERLESS_ZUGANG: /geheimnisse/paperless.json
+      FEE_GESAMTSICHERUNG: /geheimnisse/gesamtsicherung.json
       # FEE_BACKUP_EXTERN: /sicherung
     tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev,size=${FEE_TMP_GROESSE:-1g}"]
     volumes:
       - fee-daten:/data
-      # Zugang zu Paperless, angelegt von docker/paperless-verbinden.sh
+      # Zugang zu Paperless (docker/paperless-verbinden.sh) und Zeitpunkt der letzten
+      # Gesamtsicherung (docker/sichern.sh)
       - type: bind
         source: ./geheimnisse/fee-agent
         target: /geheimnisse
@@ -116,6 +118,8 @@ services:
     healthcheck:
       test: [CMD, valkey-cli, ping]
       interval: 60s
+      start_period: 60s
+      start_interval: 2s  # sonst gilt Valkey erst nach 60 Sekunden als bereit
     volumes: ["valkey-daten:/data"]
     networks: [warteschlange]
 

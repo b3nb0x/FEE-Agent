@@ -1,0 +1,42 @@
+# Nur für die Probe einer Wiederherstellung. docker/wiederherstellen.sh trägt diese Datei in
+# .env ein. Sie hat Vorrang vor docker-compose.yml: nur über 127.0.0.1 erreichbar, kein
+# Sicherungsziel, keine Übergabe an Paperless, keine geplanten Aufgaben in Paperless.
+x-fee-probe: true
+
+services:
+  caddy:
+    ports: !override
+      - {host_ip: 127.0.0.1, published: "${FEE_HTTP_PORT:-80}", target: "${FEE_HTTP_PORT:-80}"}
+      - {host_ip: 127.0.0.1, published: "${FEE_HTTPS_PORT:-443}", target: "${FEE_HTTPS_PORT:-443}"}
+
+  fee-agent:
+    environment:
+      # Zugriffe auf 127.0.0.1 kommen immer als Docker-Gateway an. Andere Geräte erreichen
+      # die Ports hier nicht, deshalb darf es nur in der Probe erlaubt sein.
+      FEE_TRUSTED_NETS: ${FEE_DOCKER_PRAEFIX:?fehlt}.1/32
+      FEE_GATEWAY_IP: !reset null
+      FEE_PAPERLESS_URL: ""
+      FEE_PAPERLESS_ZUGANG: ""
+      FEE_GESAMTSICHERUNG: ""
+      FEE_BACKUP_EXTERN: ""
+    volumes: !override
+      - fee-daten:/data
+      - type: bind
+        source: ./geheimnisse/fee-agent
+        target: /geheimnisse
+        read_only: true
+        bind: {create_host_path: false}
+
+  # Alle neun geplanten Aufgaben von Paperless 3.5.1. Vor jedem Update mit
+  # paperless/settings/custom.py (parse_beat_schedule) im Abbild vergleichen.
+  paperless:
+    environment:
+      PAPERLESS_EMAIL_TASK_CRON: disable
+      PAPERLESS_TRAIN_TASK_CRON: disable
+      PAPERLESS_INDEX_TASK_CRON: disable
+      PAPERLESS_SANITY_TASK_CRON: disable
+      PAPERLESS_EMPTY_TRASH_TASK_CRON: disable
+      PAPERLESS_WORKFLOW_SCHEDULED_TASK_CRON: disable
+      PAPERLESS_LLM_INDEX_TASK_CRON: disable
+      PAPERLESS_SHARE_LINK_BUNDLE_CLEANUP_CRON: disable
+      PAPERLESS_SESSION_CLEANUP_TASK_CRON: disable

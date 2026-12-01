@@ -1,7 +1,17 @@
 # Automatische verschlüsselte Sicherung auf ein NAS
 
-FEE-Agent sichert einmal am Tag Datenbank und Fälle (samt Archiv), verschlüsselt sie und legt
-sie auf einem NAS ab. Auf diesem Rechner liegt **nur der öffentliche Schlüssel**. Entschlüsseln
+Es gibt drei Arten von Sicherungen:
+
+| Sicherung | Enthält | Wann |
+|---|---|---|
+| Von Hand ([README](../README.md#sicherung-und-wiederherstellung)) | FEE-Agent: Datenbank und Fälle | „Sicherung erstellen" |
+| Automatisch (Abschnitte 1 bis 10) | dasselbe, verschlüsselt auf dem NAS | täglich, ohne Unterbrechung |
+| **Gesamtsicherung**, nur Docker (Abschnitte 11 bis 13) | **auch Paperless, Valkey, `geheimnisse/` und `.env`** als gemeinsamer Stand, verschlüsselt auf dem NAS | `docker/sichern.sh`, mit kurzem Stillstand |
+
+Mit Docker und Paperless reicht die FEE-Sicherung allein nicht. Sie ergänzt die Gesamtsicherung.
+
+**Automatisch** sichert FEE-Agent einmal am Tag Datenbank und Fälle (samt Archiv), verschlüsselt
+sie und legt sie auf einem NAS ab. Auf diesem Rechner liegt **nur der öffentliche Schlüssel**. Entschlüsseln
 kannst du nur mit dem privaten Schlüssel auf einem anderen Gerät, dem **Schlüsselgerät**.
 
 Die Automatik ist aus, bis du alle Schritte erledigt hast. Sicherungen von Hand funktionieren
@@ -93,8 +103,9 @@ einkommentieren und `source` anpassen. `create_host_path: false` verhindert, das
 fehlenden Ordner anlegt. Hänge das NAS **vor** dem Container ein und erstelle den Container
 nach jedem neuen Einhängen mit `docker compose up -d --force-recreate fee-agent` neu. Sonst
 sieht er das NAS vielleicht nicht. Im Container läuft FEE-Agent als Benutzer 1000: Er muss auf
-dem Ziel schreiben dürfen (beim Einhängen einstellen, nicht mit `chmod 777`). **Paperless, die
-Zertifikate von Caddy, `.env` und `geheimnisse/` sind noch nicht in der Sicherung.**
+dem Ziel schreiben dürfen (beim Einhängen einstellen, nicht mit `chmod 777`). **Paperless, `.env`
+und `geheimnisse/` sichert nur die Gesamtsicherung (Abschnitt 11). Caddys Zertifikate sichert
+keine der drei.**
 
 ## 3. Schlüsselpaar auf dem Schlüsselgerät erzeugen
 
@@ -279,6 +290,9 @@ Lösche den temporären Ordner danach und schließe das Terminal. Notiere Datum 
 
 ## 8. Im Notfall
 
+Zum Ausdrucken: [NOTFALLPLAN.md](NOTFALLPLAN.md). Die folgenden Schritte gelten für die
+FEE-Sicherung. Für eine Gesamtsicherung gilt ab Schritt 3 stattdessen Abschnitt 12.
+
 1. Ruhe bewahren, **nichts auf dem NAS löschen**. Bei Verdacht auf einen Angriff Rechner und NAS
    vom Netz trennen und fachliche Hilfe holen.
 2. Kopiere die Sicherung und arbeite nur mit der Kopie. Nimm bei einem Angriff eine von
@@ -338,3 +352,309 @@ Stellst du eine solche mit der neuen Version wieder her, zuerst den Zugang
 `geheimnisse/fee-agent/paperless.json` beiseitelegen, erst danach FEE-Agent starten und die Übergabe
 ausschalten. **Mit dem Zugang laufen auch offene Löschaufträge sofort weiter.** Bei einer Probe
 darf der Zugang nie vorhanden sein.
+
+## 11. Gesamtsicherung mit Docker
+
+`docker/sichern.sh` sichert alles gemeinsam, während die Dienste stillstehen. FEE-Agent bekommt
+dafür keinen Zugriff auf Docker.
+
+**Enthalten:** die Volumes `fee-daten` (Datenbank samt WAL, Fälle, Archiv, Kanzleirechnungen und
+lokale Sicherungen von Hand), `paperless-daten`, `paperless-dokumente` und `valkey-daten`, dazu
+`geheimnisse/` und `.env`. Rechte und Eigentümer bleiben erhalten. Ein Verzeichnis im
+verschlüsselten Archiv nennt Formatversion, Programmversion, Abbilder und alle Prüfsummen.
+
+**Nicht enthalten:**
+
+- **Caddy samt privatem CA-Schlüssel.** Mit ihm könnte sich jemand gegenüber allen
+  Kanzleigeräten als jede beliebige Website ausgeben. Deshalb liegt er nie auf dem NAS.
+  **Folge:** Auf einem neuen Gerät entsteht eine neue CA. Sie muss auf alle Geräte, und die alte
+  muss dort **entfernt** werden ([Anleitung](INSTALLATION.md#zertifikat-auf-den-geräten-einrichten)).
+  Eigene Zertifikate (`caddy-daten/eigen`) selbst getrennt und geschützt aufbewahren.
+- Eigene Änderungen an `docker-compose.yml`, der beA-Ordner und andere eingebundene Ordner,
+  symbolische Links, ACLs und andere Zusatzattribute, SQLite-Hilfsdateien (`-shm`), der
+  Arbeitsordner `sicherung-arbeit`, Reste gelöschter Fälle und der Zeitpunkt für die Statusseite.
+- Die Abbilder. Sie werden aus dem Quelltext neu gebaut und brauchen dafür meist Internet.
+
+**⚠️ Das Archiv enthält alle Daten und Geheimnisse der Kanzlei.** Wer den privaten Schlüssel und
+sein Passwort hat, kann alles lesen.
+
+### Einrichten
+
+1. NAS einhängen (Abschnitt 1) und Schlüssel in FEE-Agent bestätigen (Abschnitt 3 und in
+   Abschnitt 4 nur die Schritte 2 und 3). Die Automatik darf ausgeschaltet bleiben. Das Ziel muss
+   für Benutzer 1000 beschreibbar sein.
+2. Prüfe mit `findmnt /mnt/fee-sicherung`, dass das NAS eingehängt ist. Lege **erst dann** einmalig
+   auf dem NAS diese leere Datei an. Daran erkennt das Skript, dass es wirklich eingehängt ist:
+   ```bash
+   touch /mnt/fee-sicherung/.fee-gesamtsicherung
+   ```
+
+### Sichern
+
+Im Ordner von FEE-Agent, mit `sudo`, wenn auch `einrichten.sh` es verlangte:
+
+```bash
+docker/sichern.sh /mnt/fee-sicherung
+```
+
+1. **Dienste laufen noch:** Ziel, freier Speicher und Schlüssel werden geprüft. Bei einem Fehler
+   bleibt alles unverändert. Hängt das NAS, hält das Skript keinen Dienst an.
+2. **Stillstand:** Zuerst stoppt FEE-Agent, damit nichts Neues gesendet wird. Dann wartet das
+   Skript höchstens 15 Minuten, bis Paperless nichts mehr bearbeitet (ändern z. B. mit
+   `FEE_SICHERN_WARTEN_S=1800` vor dem Befehl, bei `sudo` dahinter). Erst danach stoppen
+   Paperless und Valkey. Beide Datenbanken und die Warteschlange werden geprüft. Das Archiv geht
+   direkt an gpg. **Unverschlüsselt kommt dabei nichts auf die Platte.** Auslagerungsspeicher
+   (Swap) kann Teile des Arbeitsspeichers enthalten, dagegen hilft eine verschlüsselte Festplatte.
+   Lokal liegt nur kurz die verschlüsselte Datei.
+3. **Dienste laufen wieder:** Das Skript prüft, dass die Datei nur für deinen Schlüssel
+   verschlüsselt ist. Dann kopiert es sie auf das NAS, liest sie dort neu, vergleicht sie und gibt
+   ihr erst danach den endgültigen Namen. Es ersetzt nie eine vorhandene Datei.
+
+Danach laufen genau die Dienste, die vorher liefen, auch bei Fehlern, Strg+C oder SIGTERM.
+Caddy läuft die ganze Zeit. Im Browser erscheint währenddessen Fehler 502. Eine gerade laufende
+automatische FEE-Sicherung oder KI-Analyse wird abgebrochen.
+
+| Rückgabe | Bedeutung |
+|---|---|
+| 0 | gesichert |
+| 1 | nicht gesichert |
+| 2 | **Ein Dienst läuft danach nicht richtig, sofort nachsehen.** „Gesichert:" in der Ausgabe heißt, dass die Sicherung trotzdem gelungen ist |
+| 129, 130, 141, 143 | abgebrochen |
+
+**⚠️ Nach Stromausfall, Neustart oder `kill -9` während der Sicherung bleiben die Dienste aus.**
+Starte sie dann mit `docker compose up -d --wait`, wenn sie vorher alle liefen. Verschlüsselte
+Reste in `.gesamtsicherung/` löscht der nächste Lauf. Auf dem NAS kann eine Datei liegen, deren
+Name mit einem Punkt beginnt und auf `.part` endet. Sie ist unvollständig. Lösche sie von Hand,
+aber erst, wenn kein Lauf mehr aktiv ist.
+
+**„Es ist nicht sicher, dass Paperless fertig ist" oder „In Valkey warten noch Aufgaben":** Das
+Skript fragt Valkey und den Worker von Paperless, nicht die Paperless-Datenbank. Nach einem
+Absturz steht die gerade bearbeitete Aufgabe dort dauerhaft als offen. Das verhindert keine
+Sicherung. Reservierte Aufgaben laufen dagegen später wirklich noch, im Test nach etwa einer
+Stunde. So lange bricht die Sicherung ab. Lass Paperless so lange laufen und versuche es
+erneut. Bleibt der Fehler, sieh dir `docker compose ps` und `docker compose logs paperless` an.
+
+### Aufbewahren und aufräumen
+
+**Gesamtsicherungen löscht niemand automatisch.** Die Aufbewahrung muss die Kanzlei erst festlegen.
+Prüfe regelmäßig den freien Platz und den Stand auf der Statusseite. So räumst du auf:
+
+1. Die neueste Sicherung entschlüsseln und vollständig prüfen (Abschnitt 12). Behalte immer mehrere
+   geprüfte Sicherungen und eine Offline-Kopie.
+2. Nur einzelne alte Dateien namens `fee-gesamt-….tar.gpg` löschen, nie mit `*`. Auch an
+   Schnappschüsse, den Papierkorb des NAS und Offline-Kopien denken.
+
+**Gelöschte Fälle stehen weiter in allen älteren Gesamtsicherungen und ihren Kopien**, auch in
+Paperless. Der Hinweis „Löschung in Sicherungen noch offen" zählt Gesamtsicherungen **nicht** mit.
+
+### Regelmäßig mit systemd (nur Vorlage, nicht getestet)
+
+FEE-Agent richtet nichts davon ein. Ersetze die Pfade. `KillMode=mixed` sendet SIGTERM zuerst
+nur an das Skript, damit es die Dienste wieder starten kann. Der Timer holt verpasste Läufe nach.
+
+`/etc/systemd/system/fee-gesamtsicherung.service`:
+
+```ini
+[Unit]
+Description=FEE-Agent Gesamtsicherung
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/mnt/fee-sicherung
+
+[Service]
+Type=oneshot
+ExecStart=/PFAD/ZU/fee-agent/docker/sichern.sh /mnt/fee-sicherung
+KillMode=mixed
+TimeoutStartSec=infinity
+TimeoutStopSec=15min
+```
+
+`/etc/systemd/system/fee-gesamtsicherung.timer`:
+
+```ini
+[Unit]
+Description=FEE-Agent Gesamtsicherung nachts
+
+[Timer]
+OnCalendar=*-*-* 02:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Danach mit `sudo systemctl daemon-reload` und `sudo systemctl enable --now
+fee-gesamtsicherung.timer` einschalten und die ersten Läufe mit
+`journalctl -u fee-gesamtsicherung` prüfen. **FEE-Agent warnt nicht, wenn ein Lauf scheitert.** Die
+Statusseite zeigt nur das Alter der letzten gelungenen Gesamtsicherung. Richte deshalb eine
+eigene Benachrichtigung ein und sieh regelmäßig nach.
+
+## 12. Gesamtsicherung prüfen und wiederherstellen
+
+`docker/wiederherstellen.sh` arbeitet **nur in einer leeren Installation**. Es bricht ab,
+sobald es Container oder Volumes des Projekts, Inhalt in `geheimnisse/` oder
+`.env.aus-sicherung` findet. Es überschreibt und löscht nie vorhandene Daten.
+
+### Entschlüsseln und prüfen (auf dem Schlüsselgerät)
+
+Arbeite wie in Abschnitt 7 mit einer Kopie in einem privaten Ordner:
+
+```bash
+umask 077
+gpg --output fee-gesamt.tar --decrypt /PFAD/fee-gesamt-….tar.gpg
+cd /PFAD/ZU/FEE-Agent
+python3 -m feeagent.gesamtsicherung pruefen /PFAD/ZU/fee-gesamt.tar
+```
+
+Geprüft werden alle Namen, Dateiarten, Rechte und Prüfsummen und beide Datenbanken. Dafür liegen
+diese kurz unverschlüsselt neben der Datei. Die Ausgabe nennt auch die **Programmversion** der
+Sicherung. **Es gibt keinen Herkunftsnachweis** (Abschnitt 6): Auch jemand anderes mit dem
+öffentlichen Schlüssel kann ein gültiges Archiv bauen. Nutze nur Sicherungen aus sicherer Quelle.
+
+`fee-gesamt.tar` enthält alles **unverschlüsselt**, auch die Geheimnisse. Übertrage es nur auf
+einem verschlüsselten Datenträger und lösche danach alle Kopien. Auf SSDs können Reste bleiben.
+
+### Probe (Vorgabe)
+
+Am besten auf einem **getrennten Gerät**, sonst in einem eigenen Ordner mit der Version der
+Sicherung (eine Version mit `-geaendert` hatte lokale Änderungen, dann den passenden Stand selbst
+klären). Hier **nicht** `einrichten.sh` ausführen:
+
+```bash
+git clone https://github.com/b3nb0x/FEE-Agent.git fee-probe
+cd fee-probe
+git checkout VERSION
+docker/wiederherstellen.sh /PFAD/ZU/fee-gesamt.tar
+```
+
+Der erste Aufruf legt eine sichere `.env` an. Fehlt noch das Abbild, bricht er danach ab. Dann
+`docker compose build` ausführen und den Befehl wiederholen. Ist Port oder Netz belegt, trage in
+`.env` vor dem Start andere Werte ein. Enthält die Sicherung kein Paperless, setze vor
+`COMPOSE_PROFILES=paperless` ein `#`. Nach „Wiederhergestellt":
+
+```bash
+docker compose up -d --wait
+```
+
+Öffne auf diesem Gerät `https://localhost:18443`. Auch hier erst die neue CA einrichten und den
+Fingerabdruck vergleichen. **Die Probe sendet und löscht nie von selbst**, auch nach einem
+Neustart nicht:
+
+- Sie hat ein eigenes Projekt, eigene Volumes und ein eigenes Netz und ist nur über `127.0.0.1`
+  erreichbar. Das Skript prüft die Werte, die Compose wirklich benutzt.
+- FEE-Agent ist angehalten, und `docker-compose.probe.yml` entfernt Paperless-Adresse, Zugang
+  und Sicherungsziel. `geheimnisse/fee-agent/` bleibt leer. Selbst eine FEE-Datenbank mit
+  eingeschalteter Übergabe und offenen Aufträgen sendet und löscht nichts.
+- Paperless 3.5.1 kennt neun geplante Aufgaben. In der Probe sind alle aus: E-Mail-Abruf, Training,
+  Index, Prüfung der Dateien, **Papierkorb leeren** (sonst täglich für Dokumente, die dort seit mehr
+  als 30 Tagen liegen), **Workflows nach Zeitplan**, KI-Index, **abgelaufene Freigabepakete löschen**
+  und alte Sitzungen löschen. Bei einer anderen Version zuerst prüfen, ob neue dazukamen.
+- Valkey startet leer. Wartende Aufgaben laufen so nicht los.
+
+Auch in der Probe **nichts von Hand löschen, nicht „Fortsetzen" und nie
+`paperless-verbinden.sh` ausführen**. `docker-compose.probe.yml` nie aus `.env` entfernen.
+
+Vergleiche Fälle, Fristen, einige Dokumente und die Kanzleirechnungen mit dem Original. Paperless
+hat in der Probe keine Oberfläche. Vergleiche diese Zahl mit dem Original. Zwischen Sicherung und
+Vergleich darf sich dort nichts geändert haben:
+
+```bash
+docker compose exec -T -w /usr/src/paperless/src paperless /command/with-contenv \
+  python3 manage.py shell -c "from documents.models import Document; print(Document.objects.count())"
+```
+
+Danach **nur im Probeordner** `docker compose down` ausführen und die Volumes der Probe einzeln mit
+vollem Namen löschen. Sieh sie vorher mit `docker volume ls` nach. Sie beginnen mit dem Namen aus
+`COMPOSE_PROJECT_NAME` in `.env`, z. B. `fee-probe_`. **Nie `down -v` oder `prune`.** Zum Schluss den
+Probeordner und das unverschlüsselte Archiv löschen.
+
+### Ernstfall
+
+Zuerst eine Probe und ein sauberes Gerät. Die alte Installation muss aus sein und vom Netz
+getrennt bleiben.
+
+1. Wie in der [Installation](INSTALLATION.md#installieren) herunterladen und `VERSION` auschecken.
+   **Nicht `einrichten.sh` ausführen.** Stattdessen `cp .env.example .env` ausführen und die Werte
+   für **dieses** Gerät eintragen. Die alten Werte gelten nie von selbst, sondern stehen danach nur
+   zum Nachlesen in `.env.aus-sicherung`. Prüfe vor allem `FEE_ADRESSE`, `FEE_TRUSTED_NETS`,
+   `FEE_LAN_IP`, `FEE_DOCKER_PRAEFIX` und `COMPOSE_PROFILES`. `FEE_BACKUP_EXTERN` noch **nicht** setzen.
+2. Bauen und wiederherstellen:
+   ```bash
+   docker compose build
+   docker/wiederherstellen.sh --ernstfall /PFAD/ZU/fee-gesamt.tar
+   docker compose up -d --wait
+   ```
+3. **Neue CA auf alle Geräte, alte überall entfernen**, erst danach anmelden. Adressen der Geräte
+   prüfen ([Pflicht](INSTALLATION.md#adressen-der-geräte-prüfen-pflicht)).
+4. Konten, Passwörter, Portal-Links und Datenschutzhinweis prüfen und gelöschte Fälle erneut
+   löschen (Abschnitt 8, Schritt 5). Alle Cloud-Freigaben sind widerrufen.
+5. In der „Verwaltung" unter Paperless: „Abgleich starten" und das Ergebnis abwarten. Er ändert in
+   Paperless nichts. Er zeigt fehlende, abweichende und nicht zugeordnete Kopien. Offene
+   Löschaufträge stehen daneben. **Erst wenn alles geklärt ist, „Fortsetzen"** (dann laufen die
+   Löschaufträge) und zuletzt die Übergabe einschalten. Erledigte Löschaufträge bleiben
+   gespeichert. Taucht ihre Kopie wieder auf, öffnet der Abgleich sie erneut, und sie wird nach
+   „Fortsetzen" gelöscht. Danach zum Prüfen noch einmal abgleichen. Kopien, die FEE-Agent
+   wiederfindet, sendet er nicht doppelt.
+6. Danach die Automatik und `FEE_BACKUP_EXTERN` neu einrichten (Abschnitt 8, Schritt 6) und
+   gleich eine neue Gesamtsicherung erstellen. Die Statusseite zeigt bis dahin „Keine bekannt".
+
+Der Paperless-Nutzer behält Nummer, Anlagedatum und Zugang, deshalb passt die Kennung weiter.
+**Im Ernstfall leert Paperless seinen Papierkorb wieder selbst**, normalerweise täglich für
+Dokumente, die seit mehr als 30 Tagen dort liegen. Das kann schon **vor** dem „Fortsetzen"
+geschehen. Braucht ihr ein Dokument aus dem Papierkorb, klärt das vorher in der Probe. Auch
+geplante Workflows laufen im Ernstfall. Nach einem Angriff alle Passwörter und Geheimnisse ersetzen
+(fachliche Hilfe holen).
+
+### Wenn die Wiederherstellung abbricht
+
+Vor „Die Daten werden entpackt" gibt es noch keine Daten in Volumes. Eine neue `.env` für die Probe
+und, nach einem harten Abbruch, unverschlüsselte Reste in `.gesamtsicherung/` können bleiben.
+
+Danach gehören alle neuen Volumes root und sind gesperrt. Ihr Zugang wird erst ganz am Ende, nach
+allen Prüfungen, freigegeben. **So kann kein halber Stand starten. Trotzdem nichts starten und
+nicht `einrichten.sh` ausführen.** So beginnst du neu:
+
+1. Mit `docker ps` prüfen, dass kein Hilfscontainer namens `…-gesamtsicherung-…` mehr läuft.
+2. Nur die Volumes löschen, die das Skript am Ende nennt. Ohne diese Ausgabe, z. B. nach einem
+   Stromausfall, zuerst `docker volume ls` ansehen und nur die Volumes **dieses** Projekts löschen.
+   Nur entfernen, wenn es sicher dieses neue, noch nie gestartete Projekt ist. Im Zweifel einen
+   neuen Ordner mit einem **neuen** `COMPOSE_PROJECT_NAME` nehmen (den behältst du dann).
+3. Nennt das Skript auch `geheimnisse` und `.env.aus-sicherung`, dann auch diese entfernen.
+   `.gesamtsicherung/` leert der nächste Lauf. Gibt es keinen, lösche den Ordner von Hand: Er kann
+   nach einem harten Abbruch **unverschlüsselte Geheimnisse und Datenbanken** enthalten.
+4. Den Befehl neu starten.
+
+**So läuft der Schutz:** In jedem Archiv ist die FEE-Datenbank noch so, wie sie war. Beim Sichern
+wird sie nicht kopiert und nicht verändert, so braucht es keinen unverschlüsselten Zwischenstand.
+**Angehalten wird sie immer beim Wiederherstellen**, vor der Freigabe, auch bei älteren Datenbanken
+und mit derselben Funktion wie bei der FEE-Sicherung. Danach wird nachgelesen, ob es wirkt. **Deshalb
+eine Gesamtsicherung nie von Hand in eine Installation entpacken.**
+
+## 13. Getestet und nicht getestet
+
+**Getestet** auf einem Linux-PC mit Docker 29.10, Compose 5.8, GnuPG 2.4.4, Paperless 3.5.1 und
+wenigen erfundenen Dokumenten:
+
+- Sichern während laufender Übergaben, nach `docker kill`, ohne Paperless und mit schon
+  gestoppten Diensten. Abbruch mit Strg+C und SIGTERM vor und nach dem Anhalten, beim
+  Verschlüsseln und beim Kopieren, außerdem Zeitüberschreitung, fehlgeschlagener Neustart,
+  zwei Läufe gleichzeitig, fehlendes Ziel sowie fehlender, unbestätigter und abgelaufener Schlüssel.
+- Entschlüsseln, Probe und Ernstfall. Alle Dateien samt Prüfsummen, Rechten, Eigentümern und
+  Zeiten waren gleich. In der FEE-Datenbank änderten sich nur die gewollten Einstellungen.
+  Nutzer, Anlagedatum, Kennung und Zahl der Dokumente in Paperless blieben gleich.
+- In der Probe wurde auch mit erzwungener Übergabe, offenen Aufträgen, altem Papierkorb und
+  Neustart nichts gesendet oder gelöscht. Im Ernstfall geschah vor „Fortsetzen" nichts, danach
+  entstanden keine doppelten Kopien.
+- Beschädigte und bösartige Archive, vorhandene Daten und ein Abbruch beim Entpacken mit SIGTERM
+  und SIGKILL.
+- **Stillstand bei wenigen MB:** rund 1 Minute mit ruhigem Paperless, mit laufenden Übergaben fast
+  2 Minuten, ohne Paperless 4 Sekunden. Darin steckt das Warten, bis Paperless wieder bereit ist
+  (hier rund 30 Sekunden). **Das sagt nichts über große Datenmengen aus.** Dort dauert vor allem das
+  Verschlüsseln länger.
+
+**Nur nachgebildet:** Das NAS war ein anderes lokales Dateisystem im Arbeitsspeicher. Platzmangel
+und ein fehlgeschlagenes Schreiben testen nur automatische Tests.
+
+**Nicht getestet:** echtes NAS (CIFS, NFS) und ein NAS, das hängt, große Datenmengen, `sudo` und
+root, systemd, ein anderes Gerät, Stromausfall, ARM, die Passwortabfrage von GnuPG, ein eigenes
+Zertifikat und Archive anderer Paperless-Versionen.

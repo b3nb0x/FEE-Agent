@@ -1,0 +1,48 @@
+// Zustand auf einen Blick, ohne Namen von Fällen oder Dateien (nur Admin)
+import { bereich, datum, h, karte, knopf, tabelle } from '../kern.js';
+
+const zeit = s => new Date(s * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const gb = b => (b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+const gut = text => h('span', { class: 'gruen' }, text);
+const schlecht = text => h('span', { class: 'rot' }, text);
+const ZAHLEN = [['wartet', 'Warten auf die Übergabe'], ['gesendet', 'Bestätigung steht aus'], ['unklar', 'Unklar'],
+  ['abgelehnt', 'Von Paperless abgelehnt'], ['gesperrt', 'Nicht gesendet']];
+
+function alter(jetzt, s) {
+  const stunden = Math.floor((jetzt - s) / 3600);
+  const text = stunden < 0 ? 'liegt in der Zukunft, bitte die Uhr prüfen' : stunden < 1 ? 'vor weniger als 1 Stunde'
+    : stunden < 48 ? `vor ${stunden} ${stunden === 1 ? 'Stunde' : 'Stunden'}` : `vor ${Math.floor(stunden / 24)} Tagen`;
+  return `${zeit(s)} (${text})`;
+}
+
+function letzterLauf(l) {
+  if (!l) return 'Noch keiner';
+  return l.status === 'ok' ? gut(`Erfolgreich am ${zeit(l.beendet)}`)
+    : schlecht(`Fehlgeschlagen am ${zeit(l.beendet)}: ${l.fehler}`);
+}
+
+export default async function status({ lesen }) {
+  return h('div', {}, h('h1', {}, 'Status'), await bereich(async neu => {
+    const s = await lesen('/api/status');
+    const p = s.paperless;
+    const teil = (titel, zeilen) => karte(titel, tabelle(['Bereich', 'Stand'], zeilen));
+    return h('div', {},
+      h('p', { role: 'status' }, `Stand: ${zeit(s.zeit)} `, knopf('Aktualisieren', neu)),
+      teil('FEE-Agent', [
+        ['Programm', gut(`läuft, Version ${s.version}`)],
+        ['Datenbank', s.datenbank ? gut('lesbar') : schlecht('nicht lesbar')],
+        ...s.speicher.map(o => ['Freier Speicher', `${gb(o.frei)} von ${gb(o.gesamt)} GB`])]),
+      teil('Sicherungen', [
+        ['Automatische FEE-Sicherung', s.sicherung.aktiv ? gut('eingeschaltet') : 'ausgeschaltet'],
+        ['Letzter automatischer Lauf', letzterLauf(s.sicherung.letzte)],
+        ['Letzte erfolgreiche automatische', s.sicherung.erfolg ? alter(s.zeit, s.sicherung.erfolg) : 'Keine bekannt'],
+        ['Letzte FEE-Sicherung von Hand', s.sicherung.von_hand ? datum(s.sicherung.von_hand) : 'Keine bekannt'],
+        ['Letzte Gesamtsicherung', s.gesamtsicherung ? alter(s.zeit, s.gesamtsicherung) : 'Keine bekannt']]),
+      teil('Paperless', [
+        ['Verbindung', p.stoerung ? schlecht(p.stoerung) : gut('erreichbar')],
+        ['Übergabe neuer Dokumente', p.angehalten ? schlecht('nach einer Wiederherstellung angehalten')
+          : p.aktiv ? gut('eingeschaltet') : 'ausgeschaltet'],
+        ...ZAHLEN.map(([k, text]) => [text, String(p.zahlen[k])]),
+        ['Offene Löschaufträge', String(p.loeschungen_offen)]]));
+  }));
+}

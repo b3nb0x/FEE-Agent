@@ -14,3 +14,5 @@ feeagent/users.json
 .env
 geheimnisse/
 /fee-ca.crt
+/.gesamtsicherung/
+/.env.aus-sicherung

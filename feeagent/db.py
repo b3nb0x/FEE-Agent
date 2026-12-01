@@ -14,8 +14,10 @@ import re
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from . import freigabe, schema
 
@@ -38,6 +40,17 @@ def conn() -> sqlite3.Connection:
             schema.anlegen(c)
             _bereit.add(DB_PATH)
     return c
+
+
+def lesbar() -> bool:
+    """Nur lesen, ohne etwas anzulegen. In WAL stören Schreibende und Sicherungen nicht."""
+    try:
+        with closing(sqlite3.connect(f"file:{quote(str(DB_PATH))}?mode=ro", uri=True,
+                                     timeout=2)) as c:
+            c.execute("SELECT 1 FROM settings LIMIT 1").fetchone()
+        return True
+    except sqlite3.Error:
+        return False
 
 
 def init() -> None:
@@ -626,6 +639,11 @@ def _audit(c, user: str, aktion: str, mandate: str = "", detail: str = "") -> No
     c.execute("INSERT INTO audit(zeit,user,mandate,aktion,detail) VALUES(?,?,?,?,?)",
               (time.strftime("%Y-%m-%d %H:%M:%S"), user[:50], mandate[:100],
                aktion[:100], detail[:500]))
+
+
+def audit_zuletzt(aktion: str) -> str:
+    with conn() as c:
+        return c.execute("SELECT MAX(zeit) FROM audit WHERE aktion=?", (aktion,)).fetchone()[0] or ""
 
 
 def audit_liste(mandate: str = "", limit: int = 100) -> list:

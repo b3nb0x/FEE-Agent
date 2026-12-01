@@ -34,6 +34,7 @@ from . import agent, analysen, db, netconfig, xmlpruefung
 ZEIT_S = 20
 SENDEN_S = 120
 SUCHE_S = 4
+STATUS_S = 3
 MAX_ANTWORT = 16 * 1024 * 1024
 MAX_EINTRAEGE = 200_000
 MAX_DATEI = int(os.environ.get("FEE_MAX_UPLOAD_MB", "50")) * 1024 * 1024
@@ -46,7 +47,8 @@ FERTIG = ("success", "failure", "revoked")
 
 _stand = {"fehler": "", "abgleich_laeuft": False}  # nur für die Anzeige
 _wecker, _abgleich_jetzt = threading.Event(), threading.Event()
-_suchen = threading.BoundedSemaphore(4)  # ein hängendes Paperless blockiert nicht alle Anfragen
+# Ein hängendes Paperless blockiert nicht alle Anfragen
+_suchen, _status = threading.BoundedSemaphore(4), threading.BoundedSemaphore(2)
 
 
 ANDERES = "Der Zugang gehört zu einem anderen Paperless als bisher"
@@ -250,14 +252,27 @@ def _kopie_pruefen(z: dict, dok: dict, u: dict) -> str:
     return ""
 
 
-def verbindung_pruefen() -> dict:
+def verbindung_pruefen(zeit: float = ZEIT_S) -> dict:
     z = zugang()
-    feld = _json(z, "GET", f"/api/custom_fields/{z['feld_id']}/")
+    feld = _json(z, "GET", f"/api/custom_fields/{z['feld_id']}/", zeit=zeit)
     if not isinstance(feld, dict) or (feld.get("name"), feld.get("data_type")) != ("FEE-ID", "string"):
         raise PaperlessFehler("Das Feld „FEE-ID“ fehlt in Paperless oder hat den falschen Typ")
     if db.paperless()["zugang"] not in ("", z["kennung"]):
         raise PaperlessFehler(ANDERES)
     return z
+
+
+def erreichbar() -> str:
+    """Kurze Abfrage für die Statusseite: Grund der Störung oder "". Ändert nichts."""
+    if not _status.acquire(blocking=False):
+        return "Paperless antwortet gerade nicht"
+    try:
+        verbindung_pruefen(STATUS_S)
+        return ""
+    except PaperlessFehler as e:
+        return str(e)
+    finally:
+        _status.release()
 
 
 # ---------------------------------------------------------------- Originale

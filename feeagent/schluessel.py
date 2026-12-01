@@ -5,15 +5,18 @@ GNUPGHOME, ohne Schlüsselbund, Agent, Einstellungen des Nutzers und Netzwerk.
 """
 import hashlib
 import hmac
+import io
 import re
 import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
-from .sicherung import GPG_ZEIT, SicherungsFehler
+from .sicherung import BLOCK, GPG_ZEIT, SicherungsFehler
 
 MAX_TEXT = 100_000
 CODE_GILT_S = 24 * 3600
@@ -25,14 +28,18 @@ def vorhanden() -> bool:
     return shutil.which("gpg") is not None
 
 
-def _gpg(home: Path, *args: str, zeit: int = 60) -> subprocess.CompletedProcess:
+def _befehl(home: Path, *args: str) -> dict:
     (home / "common.conf").touch()  # sonst könnte gpg einen Schlüsseldienst einrichten
-    return subprocess.run(
-        ["gpg", "--no-options", "--homedir", str(home), "--batch", "--no-tty", "--quiet",
-         "--no-autostart", "--disable-dirmngr", "--no-auto-key-locate",
-         "--no-auto-key-retrieve", "--no-encrypt-to", *args],
-        stdin=subprocess.DEVNULL, capture_output=True, timeout=zeit,
-        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C", "HOME": str(home)})
+    return {"args": [
+        "gpg", "--no-options", "--homedir", str(home), "--batch", "--no-tty", "--quiet",
+        "--no-autostart", "--disable-dirmngr", "--no-auto-key-locate",
+        "--no-auto-key-retrieve", "--no-encrypt-to", *args],
+        "env": {"PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C", "HOME": str(home)}}
+
+
+def _gpg(home: Path, *args: str, zeit: int = 60) -> subprocess.CompletedProcess:
+    return subprocess.run(**_befehl(home, *args), stdin=subprocess.DEVNULL,
+                          capture_output=True, timeout=zeit)
 
 
 def pruefen(text: str) -> dict:
@@ -97,25 +104,93 @@ def _auswerten(zeilen: list) -> dict:
             "ids": [z[4] for z in empfaenger]}
 
 
-def verschluesseln(text: str, fingerabdruck: str, quelle: Path, ziel: Path, *,
-                   armor: bool = False) -> None:
-    """Nur für genau diesen Schlüssel verschlüsseln und die Empfänger danach prüfen."""
+def bestaetigt(text: str, fingerabdruck: str) -> dict:
+    """pruefen() und zusätzlich der bestätigte Fingerabdruck."""
     schluessel = pruefen(text)
     if not hmac.compare_digest(schluessel["fingerabdruck"], fingerabdruck):
         raise SicherungsFehler("Der gespeicherte Schlüssel passt nicht zum bestätigten "
                                "Fingerabdruck")
-    with tempfile.TemporaryDirectory(prefix="schluessel-", dir=ziel.parent) as td:
+    return schluessel
+
+
+@contextmanager
+def _empfaenger(text: str, fingerabdruck: str, ordner: Path | None):
+    """Leerer GNUPGHOME und die Argumente, um nur für diesen Schlüssel zu verschlüsseln."""
+    bestaetigt(text, fingerabdruck)
+    with tempfile.TemporaryDirectory(prefix="schluessel-", dir=ordner) as td:
         datei = Path(td) / "schluessel.asc"
         datei.write_text(text.strip() + "\n", encoding="ascii")
         home = Path(td) / "gpg"
         home.mkdir(mode=0o700)
         # Vertrauen entsteht nur durch den bestätigten Fingerabdruck, nicht durch gpg
-        r = _gpg(home, "--trust-model", "always", "--cipher-algo", "AES256",
-                 "--compress-algo", "none", *(["--armor"] if armor else []),
-                 "--recipient-file", str(datei), "--output", str(ziel),
+        yield home, ["--trust-model", "always", "--cipher-algo", "AES256",
+                     "--compress-algo", "none", "--recipient-file", str(datei)]
+
+
+def verschluesseln(text: str, fingerabdruck: str, quelle: Path, ziel: Path, *,
+                   armor: bool = False) -> None:
+    """Nur für genau diesen Schlüssel verschlüsseln und die Empfänger danach prüfen."""
+    with _empfaenger(text, fingerabdruck, ziel.parent) as (home, args):
+        r = _gpg(home, *args, *(["--armor"] if armor else []), "--output", str(ziel),
                  "--encrypt", str(quelle), zeit=GPG_ZEIT)
         if r.returncode or not ziel.is_file():
             raise SicherungsFehler("Verschlüsselung fehlgeschlagen")
+    try:
+        empfaenger_pruefen(text, fingerabdruck, ziel)
+    except SicherungsFehler:
+        ziel.unlink(missing_ok=True)
+        raise
+
+
+def strom_verschluesseln(text: str, fingerabdruck: str, schreiben, ausgabe) -> tuple:
+    """schreiben(strom) direkt verschlüsseln, ohne Klartext auf der Platte: (SHA-256, Größe).
+
+    Die fertige Datei muss der Aufrufer noch mit empfaenger_pruefen() prüfen.
+    """
+    h, groesse, fehler = hashlib.sha256(), 0, []
+
+    def lesen():
+        nonlocal groesse
+        try:
+            while block := p.stdout.read(BLOCK):
+                ausgabe.write(block)
+                h.update(block)
+                groesse += len(block)
+            ausgabe.flush()
+        except BaseException as e:  # noqa: BLE001 – sonst wartete gpg für immer
+            fehler.append(e)
+            p.kill()
+
+    with _empfaenger(text, fingerabdruck, None) as (home, args), subprocess.Popen(
+            **_befehl(home, *args, "--encrypt"), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0) as p:
+        leser = threading.Thread(target=lesen, daemon=True)
+        leser.start()
+        try:
+            # Gepuffert: Ein einzelner Schreibaufruf in die Pipe kann unvollständig sein.
+            # Kein with: Bei einem Fehler muss gpg enden, bevor die Pipe geschlossen wird.
+            strom = io.BufferedWriter(p.stdin, BLOCK)
+            schreiben(strom)
+            strom.close()
+        except BrokenPipeError:
+            p.kill()  # Grund siehe unten
+        except BaseException:
+            p.kill()  # sonst sähe das abgebrochene Archiv vollständig aus
+            raise
+        finally:
+            leser.join()
+    if fehler:
+        raise fehler[0]
+    if p.returncode:
+        raise SicherungsFehler("Verschlüsselung fehlgeschlagen")
+    return h.hexdigest(), groesse
+
+
+def empfaenger_pruefen(text: str, fingerabdruck: str, ziel: Path) -> None:
+    """Ist die Datei nur für genau diesen Schlüssel verschlüsselt?"""
+    schluessel = bestaetigt(text, fingerabdruck)
+    with tempfile.TemporaryDirectory(prefix="fee-pruefung-") as td:
+        home = Path(td)
         # Ohne privaten Schlüssel meldet gpg hier einen Fehler, listet die Pakete aber auf
         pakete = _gpg(home, "--list-only", "--list-packets", str(ziel),
                       zeit=GPG_ZEIT).stdout.decode("utf-8", "replace")
@@ -123,7 +198,6 @@ def verschluesseln(text: str, fingerabdruck: str, quelle: Path, ziel: Path, *,
     if len(ids) != 1 or ids[0] not in schluessel["ids"] or ":symkey enc packet:" in pakete \
             or not re.search(r"^:aead encrypted packet:|"  # beide mit Schutz vor Änderungen
                              r"^:encrypted data packet:\n(\t.*\n)*\tmdc_method: 2$", pakete, re.M):
-        ziel.unlink(missing_ok=True)
         raise SicherungsFehler("Die Datei ist nicht nur für den bestätigten Schlüssel "
                                "verschlüsselt und wurde verworfen")
 

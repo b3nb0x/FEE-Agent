@@ -1,8 +1,9 @@
 # Installation mit Docker
 
-> **⚠️ Noch keine Freigabe für echte Mandate.** Bitte nur mit erfundenen Daten testen. Es fehlt
-> noch die **gemeinsame Sicherung**. Die Sicherung
-> in der „Verwaltung" enthält nur FEE-Agent, nicht Paperless, die Zertifikate oder die Geheimnisse.
+> **⚠️ Noch keine Freigabe für echte Mandate.** Bitte nur mit erfundenen Daten testen. Die
+> [Gesamtsicherung](SICHERUNG.md#11-gesamtsicherung-mit-docker) ist noch nicht auf dem
+> Kanzlei-Gerät, mit einem echten NAS und großen Datenmengen getestet. Die Sicherung in der
+> „Verwaltung" enthält nur FEE-Agent. Zertifikate sichert keine der beiden.
 
 ```
 Geräte → Caddy (HTTPS) → FEE-Agent → Paperless (auf Wunsch) → Valkey
@@ -70,8 +71,10 @@ openssl x509 -in fee-ca.crt -noout -fingerprint -sha256
 
 **⚠️ Wer den privaten Schlüssel der CA hat, kann sich gegenüber diesen Geräten als jede Website
 ausgeben.** Er liegt im Volume `caddy-daten`. Nie weitergeben und nur auf Geräten der Kanzlei
-vertrauen. Wird das Gerät gestohlen oder stillgelegt, die CA auf allen Geräten entfernen. Geht
-das Volume verloren, entsteht eine neue CA, die wieder auf jedes Gerät muss.
+vertrauen. Wird das Gerät gestohlen oder stillgelegt, die CA auf allen Geräten entfernen. **Der
+Schlüssel ist absichtlich in keiner Sicherung.** Geht das Volume verloren oder wird auf
+einem neuen Gerät wiederhergestellt, entsteht eine neue CA. Sie muss auf jedes Gerät, und die
+alte muss dort entfernt werden.
 
 **Eigenes Zertifikat:** `cert.pem` (mit Zwischenzertifikaten) und `key.pem` müssen für
 `FEE_ADRESSE` gelten. So landen sie nur für Caddy lesbar im Volume:
@@ -85,6 +88,7 @@ done
 
 Dann in `.env` bei `FEE_CADDY_TLS` das `#` entfernen und `docker compose up -d` ausführen.
 Nach jeder Erneuerung die Dateien wieder kopieren und `docker compose restart caddy` ausführen.
+Diese Dateien getrennt und geschützt aufbewahren, denn auch sie sichert die Gesamtsicherung nicht.
 Caddy warnt nicht vor dem Ablauf. Gilt das Zertifikat nicht für `FEE_ADRESSE`, nutzt Caddy
 vielleicht wieder die eigene CA. Deshalb danach das Zertifikat im Browser prüfen.
 
@@ -153,7 +157,7 @@ Paperless ist im Netzwerk **nicht** erreichbar und hat kein Internet. E-Mail-Abr
 Dateien werden bewusst nicht abgelehnt, denn dieselbe Datei kann in zwei Fällen liegen.
 `PAPERLESS_OCR_LANGUAGES` nicht setzen: Das würde beim Start Pakete nachladen.
 
-**`geheimnisse/` gehört fest zu den Paperless-Daten.** Geht der Ordner verloren und legt
+**`geheimnisse/` gehört fest zu den Paperless-Daten.** Die Gesamtsicherung enthält beides. Geht der Ordner verloren und legt
 `einrichten.sh` neue Werte an, behält der vorhandene Paperless-Admin sein **altes** Passwort.
 
 Zum Ausschalten **zuerst** in FEE-Agent die Übergabe ausschalten und warten, bis es keine offenen
@@ -183,22 +187,39 @@ Zum Ausschalten `#` wieder eintragen und `docker compose up -d` ausführen. Dana
 
 ## Update und Rückweg
 
-1. Sichern (siehe [SICHERUNG.md](SICHERUNG.md)) und die bisherige Version notieren:
-   `git rev-parse HEAD`. Mit Paperless gibt es noch **keine** geprüfte Sicherung, deshalb dort
-   vorerst nur erfundene Daten verwenden.
-2. Lies die Hinweise zur neuen Version. Dann:
-   ```bash
-   git pull
-   docker compose build
-   docker compose up -d --wait
-   ```
-3. Danach die Anmeldung testen und die Adressen der Geräte prüfen.
+Versionen sind fest: FEE-Agent durch die Git-Version, Paperless, Valkey und Caddy zusätzlich durch
+Prüfsummen. **Nie auf `latest` umstellen.** Manche Pakete beim Bauen (Debian) haben keine feste
+Version, ein späterer Bau kann also abweichen. Updates installiert FEE-Agent nie selbst.
 
-**Zurück:** zuerst die Warnungen „Zurück zu einer älteren Version" in der
+1. Notiere die bisherige Version (`git rev-parse HEAD`) und hebe alte Abbilder vorerst auf.
+2. Lies die Hinweise zur neuen Version, auch die von Paperless. Ändert sich die Version von
+   Paperless, prüfe, ob es neue geplante Aufgaben gibt, und schalte sie in
+   `docker-compose.probe.yml` ab (nicht nur die neun bekannten).
+3. Direkt vor dem Update eine [Gesamtsicherung](SICHERUNG.md#11-gesamtsicherung-mit-docker) machen,
+   **entschlüsseln und vollständig prüfen**. Größere Updates zuerst in einer Probe testen.
+   Fehlt `docker/sichern.sh` in der alten Version noch, zuerst eine FEE-Sicherung machen und prüfen.
+   Dort Paperless noch nicht mit echten Daten nutzen.
+4. `git pull`, dann `docker compose build`, zuletzt `docker compose up -d --wait`. FEE-Agent passt
+   seine Datenbank beim Start an. Auch Paperless macht das, aber **nicht umkehrbar**.
+5. Prüfen: `docker compose ps`, Anmeldung, Adressen der Geräte, Statusseite, einige Fälle, Fristen
+   und Dokumente. Bei Paperless „Verbindung testen", dann „Abgleich starten". Danach sofort eine
+   neue Gesamtsicherung machen und prüfen.
+
+**Zurück, nur FEE-Agent:** zuerst die Warnungen „Zurück zu einer älteren Version" in der
 [README](../README.md) beachten. Dann `git checkout NOTIERTE-VERSION`, `docker compose build` und
-`docker compose up -d --wait`. Das geht nur zu Versionen mit dieser Docker-Datei (ältere siehe
-unten). Datenbanken bleiben dabei auf dem neuen Stand. **Paperless nie ohne passende Sicherung
-auf eine ältere Version zurücksetzen.**
+`docker compose up -d --wait`. Die FEE-Datenbank bleibt auf dem neuen Stand, und die alte Version
+kann damit weiterarbeiten. Das geht nur zu Versionen mit dieser Docker-Datei (ältere siehe
+unten) und nur, wenn sich Paperless und Valkey dabei **nicht** ändern. Sieh vorher mit
+`git diff NOTIERTE-VERSION -- docker-compose.yml docker/paperless` nach.
+
+**Zurück nach einem Update von Paperless:** Hat es seine Datenbank schon angepasst, läuft ein
+altes Abbild mit der neuen Datenbank **nicht verlässlich**. Der Weg zurück ist dann nur die
+[Wiederherstellung](SICHERUNG.md#12-gesamtsicherung-prüfen-und-wiederherstellen) der geprüften
+Gesamtsicherung von vor dem Update mit der alten Version in einer **neuen, leeren** Installation.
+Dabei geht alles verloren, was danach dazukam. Entscheide deshalb schnell und sichere den aktuellen
+Stand vorher. Die alte Installation anhalten, aber nicht löschen. Auch bei Valkey gibt es nur
+diesen Weg verlässlich zurück. Das Update von und der Rückweg zu echten älteren Versionen sind
+hier **nicht getestet** (folgt in Teil 5).
 
 **⚠️ Nie `docker compose down -v` oder `docker volume prune` ausführen: Das kann alle Daten
 löschen.** `docker compose down` ohne `-v` behält sie. Benenne das Projekt nicht um (`name:` in
@@ -263,6 +284,7 @@ dazukam, fehlt dort. **Nie beide gleichzeitig nutzen.**
 | „Netzwerk nicht erlaubt" | `docker compose logs fee-agent`: bei FEHLER die Netze korrigieren. Bei `10.231.77.1` siehe „Adressen der Geräte prüfen" |
 | Leere weiße Seite | Die Adresse im Browser muss genau `FEE_ADRESSE` sein |
 | Zertifikatswarnung | Nicht anmelden. CA und Fingerabdruck auf dem Gerät prüfen |
+| Fehler 502, gerade läuft `docker/sichern.sh` | Abwarten. Danach laufen die Dienste wieder |
 | Fehler 502 | `docker compose ps` und `docker compose logs fee-agent` ansehen |
 | Ein großer Scan schlägt fehl | `FEE_TMP_GROESSE` erhöhen, wenn genug Arbeitsspeicher da ist |
 | Paperless „lehnt den Zugang ab" oder „ist nicht eingerichtet" | `docker/paperless-verbinden.sh` ausführen |

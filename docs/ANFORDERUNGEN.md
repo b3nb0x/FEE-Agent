@@ -93,7 +93,10 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S14 | Nach dem Löschen eines Falls ohne Namen anzeigen, solange erfasste ältere Sicherungen bestehen | test_sicherung |
 | S8 | Datenbank nur für den Besitzer lesbar; bestehende Datenbanken werden ohne Datenverlust übernommen | test_regression, test_runde2, test_analysen |
 | S19 | `X-Forwarded-For` und `-Proto` nur von genau einer festgelegten Adresse glauben, ohne Proxy nie. Hinter dem Proxy gelten nur `FEE_TRUSTED_NETS`, nie das Docker-Gateway; Fehler sperren alles und werden beim Start gemeldet | test_proxy; **offen:** Adressen echter Geräte auf dem Kanzlei-Gerät |
-| S20 | Docker: nur Caddy im Netzwerk und nur mit HTTPS; alle Dienste ohne root, Capabilities und Schreibrechte außerhalb ihrer Volumes; getrennte Netze; Paperless ohne Internet und nicht veröffentlicht | von Hand geprüft; **offen:** Kanzlei-Gerät, ARM, gemeinsame Sicherung |
+| S20 | Docker: nur Caddy im Netzwerk und nur mit HTTPS; alle Dienste ohne root, Capabilities und Schreibrechte außerhalb ihrer Volumes; getrennte Netze; Paperless ohne Internet und nicht veröffentlicht | von Hand geprüft; **offen:** Kanzlei-Gerät, ARM |
+| S21 | Gesamtsicherung im Stillstand, nur verschlüsselt und geprüft; danach laufen genau die Dienste wie vorher, auch bei Fehler und Abbruch; kein Docker-Zugriff für FEE-Agent; ohne CA-Schlüssel; nie automatisch gelöscht | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** echtes NAS, große Datenmengen, Kanzlei-Gerät, Aufbewahrung |
+| S22 | Wiederherstellen nur in eine leere Installation und aus einem vollständig geprüften, nicht vertrauenswürdigen Archiv; ein halber Stand startet nie; vorher ist alles angehalten; eine Probe sendet und löscht nie von selbst | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** Übung auf getrenntem Gerät |
+| S23 | Statusseite nur für Admins, ohne Namen, Sperren, NAS und Änderungen; der Healthcheck liest die Datenbank und bleibt bei langen Schreibaktionen gesund | test_gesamtsicherung, Browser, mit Docker von Hand geprüft |
 | S9 | Tests berühren nie echte Daten | conftest |
 
 ## Bedienung
