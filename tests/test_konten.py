@@ -602,3 +602,16 @@ def test_update_und_rueckkehr_mit_echter_alter_version(test_env, alte_version, m
         assert c.execute("SELECT COUNT(*) FROM passwoerter").fetchone() == (0,)
     assert _befehl(datenbank, "chefin", NEU, NEU)[0] == 0
     assert _geht("chefin", NEU)
+
+
+def test_eigene_anmeldung_hebt_sperre_fuer_fremdes_konto_nicht_auf(test_env):
+    """Sonst ließen sich mit einem eigenen Konto fremde Passwörter unbegrenzt raten."""
+    from feeagent import auth, db
+    for name in ("chefin", "kollege"):
+        assert db.admin_setzen(name, auth.passwort_hash("richtig " + name))
+    for _ in range(auth.MAX_FEHL):
+        assert auth.login("chefin", "geraten", "10.0.0.60") is None
+        assert auth.login("kollege", "richtig kollege", "10.0.0.60")
+    assert auth.login("chefin", "richtig chefin", "10.0.0.60") is None
+    assert auth.login("chefin", "richtig chefin", "10.0.0.61"), "anderes Gerät nie mitsperren"
+    assert "chefin" not in repr(auth._fehlversuche)

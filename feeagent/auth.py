@@ -19,7 +19,8 @@ from . import db
 SESSIONS: dict = {}  # token -> {"user", "hash", "bis"}
 SITZUNG_S = 12 * 3600
 _lock = threading.Lock()
-_fehlversuche: dict = {}  # IP oder (Nutzer,) -> (Versuche ohne Erfolg, gesperrt bis)
+# IP, (IP, Hash des Namens) oder (Nutzer,) -> (Versuche ohne Erfolg, gesperrt bis)
+_fehlversuche: dict = {}
 MAX_FEHL = 5
 SPERRE_S = 300
 
@@ -96,15 +97,22 @@ def _erfolg(*wer) -> None:
 
 def login(user: str, password: str, client_ip: str = "?") -> dict | None:
     """None = abgelehnt. Gesperrte Versuche kommen nicht ins Protokoll: Sonst könnte
-    jedes Gerät im Netz es ohne Anmeldung füllen und echte Einträge verdrängen."""
-    if not _versuch_reservieren(client_ip):
+    jedes Gerät im Netz es ohne Anmeldung füllen und echte Einträge verdrängen.
+
+    Zählt auch je Gerät und Konto: Sonst könnte man fremde Passwörter beliebig oft raten,
+    wenn eine eigene Anmeldung zwischendurch den Zähler der IP zurücksetzt. Nicht je Konto
+    allein, sonst könnte jedes Gerät den Admin aussperren.
+    """
+    # Als Hash, denn im Namensfeld landet manchmal das Passwort
+    konto_hier = (client_ip, hashlib.sha256(user.encode("utf-8", "surrogatepass")).digest())
+    if not (_versuch_reservieren(client_ip) and _versuch_reservieren(konto_hier)):
         return None
     # Ungültiges Unicode im Namen kann SQLite nicht lesen
     konto = db.konto(user) if user.isprintable() else None
     gespeichert = konto["hash"] if konto else None
     sess = _sitzung(user, gespeichert) if _passwort_ok(password, gespeichert) else None
     if sess:
-        _erfolg(client_ip)
+        _erfolg(client_ip, konto_hier)
     else:
         # Ohne Benutzername: dort landet versehentlich oft das Passwort
         db.audit("?", "login-fehlgeschlagen", "", client_ip)

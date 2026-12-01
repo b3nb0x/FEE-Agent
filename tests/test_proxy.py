@@ -35,7 +35,7 @@ def _login(c, passwort="test", **kopf):
 
 def _ips():
     from feeagent import auth
-    return set(auth._fehlversuche)
+    return {w if isinstance(w, str) else w[0] for w in auth._fehlversuche}
 
 
 @pytest.mark.parametrize("absender", ["127.0.0.1", "10.0.0.51"])
