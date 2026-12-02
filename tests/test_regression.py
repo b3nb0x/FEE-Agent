@@ -169,9 +169,9 @@ def test_rolle_und_entfernen_wirken_sofort(client, monkeypatch):
 
 
 def test_letzter_admin_geschuetzt_und_name_geprueft(client):
-    assert client.post("/api/users/remove", json={"username": "b3n", "role": ""}).status_code == 400
+    assert client.post("/api/users/remove", json={"username": "kanzleichef", "role": ""}).status_code == 400
     assert client.post("/api/users/role",
-                       json={"username": "b3n", "role": "nutzer"}).status_code == 400
+                       json={"username": "kanzleichef", "role": "nutzer"}).status_code == 400
     assert client.post("/api/users",
                        json={"username": "x');alert(1)//", "role": "nutzer"}).status_code == 400
 

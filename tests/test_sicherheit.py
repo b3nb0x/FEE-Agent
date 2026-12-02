@@ -229,7 +229,7 @@ def test_parallele_anmeldungen_hoechstens_fuenf(test_env, monkeypatch):
             pass
         return False
     monkeypatch.setattr(auth, "_passwort_ok", pruefung)
-    faeden = [threading.Thread(target=auth.login, args=("b3n", "falsch", "10.0.0.70"))
+    faeden = [threading.Thread(target=auth.login, args=("kanzleichef", "falsch", "10.0.0.70"))
               for _ in range(12)]
     for f in faeden:
         f.start()
@@ -241,18 +241,18 @@ def test_parallele_anmeldungen_hoechstens_fuenf(test_env, monkeypatch):
 def test_erfolg_und_abgelaufene_sperre_setzen_zurueck(test_env, monkeypatch):
     import feeagent.auth as auth
     for _ in range(10):
-        assert auth.login("b3n", "test", "ip")
+        assert auth.login("kanzleichef", "test", "ip")
     for _ in range(2):
         for _ in range(4):
-            assert auth.login("b3n", "falsch", "ip") is None
-        assert auth.login("b3n", "test", "ip")  # der fünfte Versuch darf noch gelingen
+            assert auth.login("kanzleichef", "falsch", "ip") is None
+        assert auth.login("kanzleichef", "test", "ip")  # der fünfte Versuch darf noch gelingen
     for _ in range(5):
-        assert auth.login("b3n", "falsch", "ip") is None
-    assert auth.login("b3n", "test", "ip") is None
+        assert auth.login("kanzleichef", "falsch", "ip") is None
+    assert auth.login("kanzleichef", "test", "ip") is None
     jetzt = time.time()
     monkeypatch.setattr(auth.time, "time", lambda: jetzt + auth.SPERRE_S + 5)
-    assert auth.login("b3n", "falsch", "ip") is None
-    assert auth.login("b3n", "test", "ip")
+    assert auth.login("kanzleichef", "falsch", "ip") is None
+    assert auth.login("kanzleichef", "test", "ip")
 
 
 def test_fehler_bei_der_pruefung_zaehlt_als_fehlversuch(test_env, monkeypatch):
@@ -263,9 +263,9 @@ def test_fehler_bei_der_pruefung_zaehlt_als_fehlversuch(test_env, monkeypatch):
     monkeypatch.setattr(auth, "_passwort_ok", kaputt)
     for _ in range(5):
         with pytest.raises(OSError):
-            auth.login("b3n", "test", "ip")
+            auth.login("kanzleichef", "test", "ip")
     monkeypatch.setattr(auth, "_passwort_ok", lambda p, gespeichert: True)
-    assert auth.login("b3n", "test", "ip") is None
+    assert auth.login("kanzleichef", "test", "ip") is None
 
 
 def test_entfernen_loescht_sitzungen(client):

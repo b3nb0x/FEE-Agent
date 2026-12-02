@@ -970,7 +970,7 @@ from feeagent import db, agent
 from feeagent.app import app
 from feeagent.api import faelle
 assert db.__file__.startswith({str(tmp_path / "alt")!r})
-req = N(state=N(user={{"user": "b3n", "role": "admin"}}))
+req = N(state=N(user={{"user": "kanzleichef", "role": "admin"}}))
 assert {{m["slug"] for m in agent.list_mandates()}} == {{"weg", "bleibt"}}
 faelle.delete_mandate("weg", req, trotzdem=True)
 (a,) = faelle.archiv_liste(req)  # der Kanzleiordner ist kein Archivfall

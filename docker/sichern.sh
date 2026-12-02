@@ -36,13 +36,19 @@ anhalten() {  # Container Sekunden
 
 dienste_starten() {
     startfehler=0
-    for id in $angehalten; do
+    alle=$angehalten
+    for id in $alle; do
         # Auch ein unterbrochenes Anhalten läuft in Docker weiter. Erst abwarten, sonst
         # bliebe der Start wirkungslos.
         docker stop -t 90 "$id" > /dev/null 2>&1 || true
-        docker start "$id" > /dev/null || startfehler=1
+        if docker start "$id" > /dev/null; then
+            # Gestartet: Ein Abbruch beim Warten hält ihn nicht noch einmal an
+            angehalten=$(printf '%s\n' $angehalten | grep -vx "$id" | tr '\n' ' ') || :
+        else
+            startfehler=1
+        fi
     done
-    for id in $angehalten; do
+    for id in $alle; do
         rest=180
         while :; do
             jetzt=$(zustand "$id") || jetzt=
@@ -84,6 +90,8 @@ trap beenden EXIT
 # ---------------------------------------------------------------- Vorher prüfen
 
 konfig_lesen
+# Sonst läge der alte Stand einer Probe als neueste Sicherung auf dem NAS
+! printf '%s\n' "$konfig" | grep -q '^x-fee-probe: true$' || abbruch "Eine Probe wird nicht gesichert."
 abbild_suchen
 case "$ziel" in /*) ;; *) abbruch "Der Zielordner muss ein vollständiger Pfad sein." ;; esac
 case "$ziel" in *[,\"]*) abbruch "Der Zielpfad darf kein Komma oder Anführungszeichen enthalten." ;; esac

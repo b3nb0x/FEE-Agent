@@ -109,7 +109,7 @@ def test_letzter_admin_auch_bei_gleichzeitigen_aenderungen(client, monkeypatch, 
             pass
         return letzter
     monkeypatch.setattr(db, "_letzter_admin", pruefung)
-    faeden = [threading.Thread(target=lauf, args=(n,)) for n in ("b3n", "zwei")]
+    faeden = [threading.Thread(target=lauf, args=(n,)) for n in ("kanzleichef", "zwei")]
     for f in faeden:
         f.start()
     for f in faeden:
@@ -120,7 +120,7 @@ def test_letzter_admin_auch_bei_gleichzeitigen_aenderungen(client, monkeypatch, 
 
 def test_meldungen_fuer_letzten_admin_bleiben(client):
     for weg, text in (("role", "herabgestuft"), ("remove", "entfernt")):
-        r = client.post(f"/api/users/{weg}", json={"username": "b3n", "role": "nutzer"})
+        r = client.post(f"/api/users/{weg}", json={"username": "kanzleichef", "role": "nutzer"})
         assert r.status_code == 400
         assert r.json()["detail"] == f"Der letzte Admin kann nicht {text} werden"
         r = client.post(f"/api/users/{weg}", json={"username": "niemand", "role": "nutzer"})
@@ -371,19 +371,19 @@ def test_start_und_widerruf_gleichzeitig(client, frei, monkeypatch):
     def fehler(ziel):  # läuft in der Transaktion, vor der Prüfung der Freigabe
         if not faeden:
             faeden.append(threading.Thread(
-                target=lambda: waehrend.append(db.ki_widerrufen("tf", "b3n", "Test"))))
+                target=lambda: waehrend.append(db.ki_widerrufen("tf", "kanzleichef", "Test"))))
             faeden[0].start()
             faeden[0].join(0.5)
             assert waehrend == []
         return echt(ziel)
     monkeypatch.setattr(freigabe, "fehler", fehler)
-    aid, ziel = db.analyse_neu("tf", "b3n", "x", "cloud", frei)
+    aid, ziel = db.analyse_neu("tf", "kanzleichef", "x", "cloud", frei)
     faeden[0].join(10)
     assert waehrend == [1]
     assert db.analyse(aid, "tf")["status"] == "abgebrochen"
     assert db.analyse_darf_senden(aid, ziel) is False
     with pytest.raises(freigabe.Gesperrt):
-        db.analyse_neu("tf", "b3n", "x", "cloud", frei)
+        db.analyse_neu("tf", "kanzleichef", "x", "cloud", frei)
 
 
 def test_widerruf_in_der_warteschlange(client, frei, gesendet):
@@ -411,7 +411,7 @@ def test_widerruf_zwischen_den_phasen(client, frei, gesendet, monkeypatch):
     import feeagent.db as db
     import feeagent.memory as memory
     # distill läuft, nachdem die Phase gespeichert ist und bevor die nächste sendet
-    monkeypatch.setattr(memory, "distill", lambda *a: db.ki_widerrufen("tf", "b3n", "Test"))
+    monkeypatch.setattr(memory, "distill", lambda *a: db.ki_widerrufen("tf", "kanzleichef", "Test"))
     aid = client.post(ANALYSEN, json=START).json()["id"]
     _fertig()
     a = client.get(f"{ANALYSEN}/{aid}").json()
@@ -441,7 +441,7 @@ def test_neue_freigabe_belebt_keinen_alten_lauf(client, frei, gesendet):
     assert len(gesendet) == 1
     assert client.get(f"{ANALYSEN}/{aid}").json()["status"] == "abgebrochen"
     # Selbst wenn die Analyse noch aktiv wäre, zählt nur die Freigabe vom Start
-    aid, ziel = db.analyse_neu("tf", "b3n", "x", "cloud", db.ki_freigaben("tf")[0]["id"])
+    aid, ziel = db.analyse_neu("tf", "kanzleichef", "x", "cloud", db.ki_freigaben("tf")[0]["id"])
     assert db.analyse_darf_senden(aid, ziel) is True
     with db.conn() as c:
         c.execute("UPDATE ki_freigaben SET widerrufen_am='x' WHERE widerrufen_am=''")

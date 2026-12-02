@@ -84,7 +84,7 @@ def test_unbekannte_konten_rechnen_gleich_viel(test_env, monkeypatch):
         aufrufe.append((len(salt), k))
         return echt(passwort, salt=salt, **k)
     monkeypatch.setattr(hashlib, "scrypt", scrypt)
-    for name in ("b3n", "fremd", "ohne", "\ud800", "a\0b"):
+    for name in ("kanzleichef", "fremd", "ohne", "\ud800", "a\0b"):
         auth._fehlversuche.clear()
         assert auth.login(name, "falsch", "ip") is None
     assert len(aufrufe) == 5 and all(a == aufrufe[0] for a in aufrufe)
@@ -109,7 +109,7 @@ def test_hoechstens_zwei_berechnungen_gleichzeitig(test_env, monkeypatch):
         laufend.pop()
         return bytes(32)
     monkeypatch.setattr(hashlib, "scrypt", scrypt)
-    faeden = [threading.Thread(target=auth.login, args=("b3n", "x", f"ip{i}")) for i in range(6)]
+    faeden = [threading.Thread(target=auth.login, args=("kanzleichef", "x", f"ip{i}")) for i in range(6)]
     for f in faeden:
         f.start()
     for f in faeden:
@@ -219,10 +219,10 @@ def test_verwaltung_der_konten_ist_geschuetzt(client, anna):
     assert db.konto("anna") == vorher
     # Das eigene Passwort nur mit dem bisherigen
     assert client.post("/api/users/passwort",
-                       json={"username": "b3n", "role": ""}).status_code == 400
+                       json={"username": "kanzleichef", "role": ""}).status_code == 400
     assert client.post("/api/users/passwort",
                        json={"username": "niemand", "role": ""}).status_code == 404
-    assert db.konto("niemand") is None and _geht("b3n", "test")
+    assert db.konto("niemand") is None and _geht("kanzleichef", "test")
 
 
 def test_admin_ohne_passwort_zaehlt_nicht_als_letzter(client):
@@ -230,7 +230,7 @@ def test_admin_ohne_passwort_zaehlt_nicht_als_letzter(client):
     import feeagent.db as db
     with db.conn() as c:
         c.execute("INSERT INTO users VALUES('alt','admin')")
-    for aktion in (lambda: auth.remove("b3n"), lambda: auth.set_role("b3n", "nutzer")):
+    for aktion in (lambda: auth.remove("kanzleichef"), lambda: auth.set_role("kanzleichef", "nutzer")):
         with pytest.raises(auth.LetzterAdmin):
             aktion()
     assert auth.remove("alt")
@@ -405,7 +405,7 @@ def test_zuruecksetzen_und_entfernen_hinterlassen_kein_passwort(client, anna):
         for f in faeden:
             f.join(10)
         with db.conn() as c:
-            assert c.execute("SELECT name FROM passwoerter").fetchall() == [("b3n",)]
+            assert c.execute("SELECT name FROM passwoerter").fetchall() == [("kanzleichef",)]
         konto("anna")
 
 
@@ -476,10 +476,10 @@ def test_befehl_lehnt_ab(client, anna):
     assert code == 1 and "kein Admin" in aus
     assert _befehl(db.DB_PATH, "chef in")[0] == 1
     for eingaben, text in ((("kurz",), "12 bis 128"), ((NEU, NEU + "x"), "verschieden")):
-        code, aus = _befehl(db.DB_PATH, "b3n", *eingaben)
+        code, aus = _befehl(db.DB_PATH, "kanzleichef", *eingaben)
         assert code == 1 and text in aus and NEU not in aus
     # Ohne Terminal nie sichtbar abfragen. Argumente für das Passwort gibt es nicht.
-    for argumente, text in (["b3n"], "Terminal"), (["b3n", NEU], "unrecognized"):
+    for argumente, text in (["kanzleichef"], "Terminal"), (["kanzleichef", NEU], "unrecognized"):
         r = subprocess.run([sys.executable, "-m", "feeagent.konto", *argumente], cwd=REPO,
                            env=_umgebung(db.DB_PATH), input=f"{NEU}\n{NEU}\n", text=True,
                            capture_output=True, timeout=30, start_new_session=True)
@@ -497,8 +497,8 @@ def test_ohne_konto_keine_einrichtung_ueber_das_netz(test_env):
     assert leer.status_code == 401 and db.load_users() == {}
     assert test_env.post("/api/users", json={"username": "x", "role": "admin"}).status_code == 401
     # Gleiche Antwort mit Konten, egal ob es den Namen gibt
-    konto("b3n", "admin")
-    for name in ("b3n", "erster"):
+    konto("kanzleichef", "admin")
+    for name in ("kanzleichef", "erster"):
         r = test_env.post("/api/login", json={"username": name, "password": NEU})
         assert (r.status_code, r.content) == (leer.status_code, leer.content)
 
@@ -530,7 +530,7 @@ def test_alte_schreibweise_loescht_passwoerter(client, anna):
         c.executemany("INSERT INTO users VALUES(?,?)", stand)
     assert {u["passwort"] for u in db.load_users().values()} == {"fehlt"}
     assert anna.get("/api/me").status_code == client.get("/api/me").status_code == 401
-    assert not _geht("b3n", "test")
+    assert not _geht("kanzleichef", "test")
 
 
 @pytest.fixture()

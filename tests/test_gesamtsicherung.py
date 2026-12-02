@@ -569,8 +569,8 @@ def nachbau(tmp_path, monkeypatch):
     (n / "dauer").write_text("0")
     monkeypatch.setenv("NACHBAU", str(n))
     monkeypatch.setenv("PATH", f"{n}/bin:{os.environ['PATH']}")
-    for name in ("COMPOSE_PROJECT_NAME", "FEE_DOCKER_PRAEFIX"):
-        monkeypatch.delenv(name, raising=False)
+    for name in [k for k in os.environ if k.startswith(("COMPOSE_", "FEE_"))]:
+        monkeypatch.delenv(name)  # wiederherstellen.sh lehnt Werte aus der Shell ab
     return ort, n
 
 
@@ -895,3 +895,43 @@ def test_funktionspruefung(test_env, monkeypatch, capfd):
 def test_dockerfile_nutzt_die_funktionspruefung():
     text = (REPO / "Dockerfile").read_text(encoding="utf-8")
     assert 'CMD ["python", "-m", "feeagent.gesundheit"]' in text
+
+
+def test_werte_aus_der_shell_und_probe_sichern(nachbau, nas, tmp_path):
+    """Shell-Werte gingen bei jedem späteren docker compose vor .env. Eine Probe nie aufs NAS."""
+    ort, n = nachbau
+    archiv = tmp_path / "a.tar"
+    archiv.touch()
+    (n / "volumes").write_text("")
+    sauber = {k: v for k, v in os.environ.items() if not k.startswith(("COMPOSE_", "FEE_"))}
+
+    def lauf(frueh=True, **env):
+        r = subprocess.run(["docker/wiederherstellen.sh", str(archiv)], cwd=ort, text=True,
+                           capture_output=True, timeout=60, env={**sauber, **env})
+        assert r.returncode == 1 and (not frueh or not (n / "aufrufe").exists())
+        return r.stderr
+
+    assert "COMPOSE_FILE ist in der Shell gesetzt" in lauf(COMPOSE_FILE="docker-compose.yml")
+    assert "FEE_LAN_IP ist in der Shell gesetzt" in lauf(FEE_LAN_IP="0.0.0.0")
+    _datei(ort / ".env", "COMPOSE_PROJECT_NAME=fee-probe\n")
+    assert "anders gesetzt als in .env" in lauf(COMPOSE_PROJECT_NAME="fee-kanzlei")
+    assert "anders gesetzt" not in lauf(False, COMPOSE_PROJECT_NAME="fee-probe")
+
+    (n / "konfig").write_text("x-fee-probe: true\n" + KONFIG.replace("10.231.77", "10.231.78"))
+    p = _sichern(ort, nas)
+    assert p.wait(60) == 1 and "Eine Probe wird nicht gesichert" in p.stdout.read()
+    assert not _aufrufe(n, "stop") and not list(nas.glob("fee-gesamt-*"))
+
+
+def test_server_ohne_zugriffsprotokoll(monkeypatch):
+    """Es enthielte Portal-Links und Suchbegriffe, und Docker hebt es auf."""
+    import uvicorn
+    from feeagent import autosicherung, paperless, server
+    aufrufe = []
+    monkeypatch.setattr(autosicherung, "starten", lambda: None)
+    monkeypatch.setattr(paperless, "starten", lambda: None)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: aufrufe.append(k))
+    for k in ("FEE_TLS_CERT", "FEE_TLS_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    server.main()
+    assert aufrufe and aufrufe[0]["access_log"] is False

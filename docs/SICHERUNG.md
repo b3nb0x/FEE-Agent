@@ -550,6 +550,10 @@ Neustart nicht:
   als 30 Tagen liegen), **Workflows nach Zeitplan**, KI-Index, **abgelaufene Freigabepakete löschen**
   und alte Sitzungen löschen. Bei einer anderen Version zuerst prüfen, ob neue dazukamen.
 - Valkey startet leer. Wartende Aufgaben laufen so nicht los.
+- **Vor jedem `docker compose` im Probeordner** muss `env | grep -E '^(COMPOSE_|FEE_)'` leer sein
+  (`unset NAME`). Werte aus der Shell gehen vor `.env`, sonst fehlt der Schutz, oder der Befehl
+  trifft ein anderes Projekt. Rufe alle Befehle gleich auf, immer mit oder immer ohne `sudo`.
+  `wiederherstellen.sh` prüft das, spätere Befehle nicht. `sichern.sh` verweigert eine Probe.
 
 Auch in der Probe **nichts von Hand löschen, nicht „Fortsetzen" und nie
 `paperless-verbinden.sh` ausführen**. `docker-compose.probe.yml` nie aus `.env` entfernen.

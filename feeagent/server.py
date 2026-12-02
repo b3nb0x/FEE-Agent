@@ -28,7 +28,8 @@ def _proxy() -> dict:
 def main():
     import uvicorn
     try:
-        proxy = _proxy()
+        # Ohne Zugriffsprotokoll: Es enthielte Portal-Links und Suchbegriffe (Docker hebt es auf)
+        proxy = {**_proxy(), "access_log": False}
     except ValueError as e:
         sys.exit(f"FEHLER: {e}")
     if proxy["proxy_headers"]:

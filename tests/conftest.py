@@ -1,4 +1,4 @@
-"""FEE-Agent Test-Fixtures: isolierte DB + Mandatsverzeichnis + Admin b3n/test."""
+"""FEE-Agent Test-Fixtures: isolierte DB + Mandatsverzeichnis + Admin kanzleichef/test."""
 import os
 import sys
 import tempfile
@@ -28,7 +28,7 @@ def test_env(tmp_path, monkeypatch):
     agent.MANDATE_DIR.mkdir()
     # Nur hier billiger. test_konten.py prüft die echten Werte.
     monkeypatch.setattr(auth, "SCRYPT", (2**4, 8, 1))
-    konto("b3n", "admin")
+    konto("kanzleichef", "admin")
 
     auth.SESSIONS.clear()
     auth._fehlversuche.clear()
@@ -53,8 +53,8 @@ def konto(name, rolle="nutzer", passwort="test"):
 
 @pytest.fixture()
 def client(test_env):
-    """Eingeloggter Test-Client (b3n/test)."""
-    test_env.post("/api/login", json={"username": "b3n", "password": "test"})
+    """Eingeloggter Test-Client (kanzleichef/test)."""
+    test_env.post("/api/login", json={"username": "kanzleichef", "password": "test"})
     return test_env
 
 

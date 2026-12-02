@@ -392,7 +392,7 @@ def test_widerruf_und_unveraenderlich(fall, tablet):
         assert fall.post(f"{WEG}/{uid}/widerrufen").status_code == 200
         assert fall.post(f"{WEG}/{uid}/widerrufen").status_code == 409
         nachher = db.unterschrift(uid, "geheimfall")
-        assert nachher.pop("widerrufen_von") == "b3n" and nachher.pop("widerrufen_am")
+        assert nachher.pop("widerrufen_von") == "kanzleichef" and nachher.pop("widerrufen_am")
         assert nachher.items() <= vorher.items()
         assert "WIDERRUFEN" in fall.get(f"{WEG}/{uid}/ansicht").text
     for sql in ("UPDATE unterschriften SET text='x'", "UPDATE unterschriften SET bild=NULL, methode='getippt'",

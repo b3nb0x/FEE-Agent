@@ -40,6 +40,15 @@ trap beenden EXIT
 [ ! -L geheimnisse ] && { [ ! -e geheimnisse ] || [ -z "$(ls -A geheimnisse)" ]; } \
     || abbruch "geheimnisse/ hat schon Inhalt. Es wurde nichts geändert."
 [ ! -e .env.aus-sicherung ] || abbruch ".env.aus-sicherung gibt es schon. Es wurde nichts geändert."
+# Werte aus der Shell gehen bei jedem docker compose vor .env und könnten die Probe später
+# ungeschützt starten. Erlaubt sind nur die vier für die neue .env, und nur passend zu ihr.
+for v in $(env | sed -n 's/^\(COMPOSE_[A-Z_]*\|FEE_[A-Z_]*\)=.*/\1/p'); do
+    case "$v" in
+        COMPOSE_PROJECT_NAME|FEE_DOCKER_PRAEFIX|FEE_HTTPS_PORT|FEE_HTTP_PORT)
+            [ ! -e .env ] || grep -qxF "$v=$(printenv "$v")" .env || abbruch "$v ist in der Shell anders gesetzt als in .env." ;;
+        *) abbruch "$v ist in der Shell gesetzt. Bitte entfernen (unset $v), Werte gehören in .env." ;;
+    esac
+done
 neue_env=
 if [ ! -e .env ] && [ ! -L .env ]; then
     [ "$modus" = probe ] || abbruch ".env fehlt. Für den Ernstfall .env.example nach .env kopieren und

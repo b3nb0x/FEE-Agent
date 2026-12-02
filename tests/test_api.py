@@ -69,11 +69,11 @@ def test_login_rate_limit(test_env):
     auth._fehlversuche.clear()
     try:
         for _ in range(5):
-            assert c.post("/api/login", json={"username": "b3n", "password": "falsch"}).status_code == 401
+            assert c.post("/api/login", json={"username": "kanzleichef", "password": "falsch"}).status_code == 401
         # 6. Versuch: gesperrt, obwohl Passwort richtig
-        assert c.post("/api/login", json={"username": "b3n", "password": "test"}).status_code == 401
+        assert c.post("/api/login", json={"username": "kanzleichef", "password": "test"}).status_code == 401
         # andere IP nicht betroffen
         c2 = TestClient(server.app, client=("10.0.0.100", 2))
-        assert c2.post("/api/login", json={"username": "b3n", "password": "test"}).status_code == 200
+        assert c2.post("/api/login", json={"username": "kanzleichef", "password": "test"}).status_code == 200
     finally:
         auth._fehlversuche.clear()

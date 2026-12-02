@@ -30,7 +30,7 @@ def _uvicorn(absender):
 
 
 def _login(c, passwort="test", **kopf):
-    return c.post("/api/login", json={"username": "b3n", "password": passwort}, headers=kopf)
+    return c.post("/api/login", json={"username": "kanzleichef", "password": passwort}, headers=kopf)
 
 
 def _ips():

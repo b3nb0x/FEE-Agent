@@ -91,7 +91,7 @@ def test_fehler_wird_gespeichert(client, monkeypatch):
 def test_neustart_markiert_laufende_als_abgebrochen(client):
     import feeagent.db as db
     _fall(client)
-    aid, _ = db.analyse_neu("tf", "b3n", "x")
+    aid, _ = db.analyse_neu("tf", "kanzleichef", "x")
     db.analysen_nach_neustart()
     assert client.get(f"{URL}/{aid}").json()["status"] == "abgebrochen"
 
@@ -100,7 +100,7 @@ def test_analyse_nur_im_eigenen_fall(client):
     import feeagent.db as db
     _fall(client)
     client.post("/api/mandates", json={"slug": "b", "anzeigename": "B"})
-    aid, _ = db.analyse_neu("tf", "b3n", "geheim")
+    aid, _ = db.analyse_neu("tf", "kanzleichef", "geheim")
     assert client.get(f"/api/mandates/b/analysen/{aid}").status_code == 404
     assert client.post(f"/api/mandates/b/analysen/{aid}/abbrechen").status_code == 409
     assert client.get("/api/mandates/b/analysen").json() == []

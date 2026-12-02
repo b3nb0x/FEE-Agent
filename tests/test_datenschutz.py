@@ -69,7 +69,7 @@ def test_oberflaeche_blendet_admin_aktionen_aus():
     assert "istAdmin() && summe.offen_min > 0 && knopf('Offene Zeiten" in zeiten
 
 
-@pytest.mark.parametrize("aktion", [("register", "bob", "nutzer"), ("set_role", "b3n", "admin")])
+@pytest.mark.parametrize("aktion", [("register", "bob", "nutzer"), ("set_role", "kanzleichef", "admin")])
 def test_entfernter_nutzer_kommt_nicht_zurueck(client, monkeypatch, aktion):
     import feeagent.auth as auth
     import feeagent.db as db
@@ -260,7 +260,7 @@ def test_nur_eine_aktiv_auch_bei_gleichzeitigen_freigaben(client):
         f.join(20)
     assert codes == [200] * 8
     alle = db.datenschutz_fassungen()
-    assert all(f["freigegeben_am"] and f["freigegeben_von"] == "b3n" for f in alle)
+    assert all(f["freigegeben_am"] and f["freigegeben_von"] == "kanzleichef" for f in alle)
     assert [f["id"] for f in alle if not f["deaktiviert_am"]] == [db.datenschutz_aktiv()["id"]]
     # Eine frühere Fassung lässt sich nicht erneut freigeben und löst nichts ab
     aktiv = db.datenschutz_aktiv()["id"]
