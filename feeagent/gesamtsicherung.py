@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -44,6 +45,9 @@ GELOESCHT = "fee-daten/mandate/_archiv/.geloescht-"  # Reste endgültig gelösch
 # Feste Orte in den Hilfscontainern
 QUELLE, ARBEIT, ZIEL = Path("/quelle"), Path("/arbeit"), Path("/ziel")
 ZIELMARKE = ".fee-gesamtsicherung"
+# So benennt docker/sichern.sh fertige, auf dem Ziel neu gelesene Sicherungen
+NAME = re.compile(r"fee-gesamt-(\d{8}-\d{6})-[0-9a-f]{8}\.tar\.gpg")
+BEHALTEN = 3  # die neuesten bleiben immer, egal wie alt
 # Solange diese Datei in einem Volume liegt, gehört es root und kein Dienst kann es öffnen
 MARKE = ".wiederherstellung-unvollstaendig"
 
@@ -245,6 +249,24 @@ def ablegen(name: str, summe: str, laenge: int) -> None:
         ziel.ablegen(datei, name, summe)
 
 
+def aufraeumen(tage: int, jetzt: float | None = None) -> int:
+    """Nach einer gelungenen Sicherung: ältere als `tage` löschen. Andere Dateien nie."""
+    if tage < 1:
+        raise SicherungsFehler("Die Aufbewahrung muss mindestens 1 Tag sein")
+    grenze = (time.time() if jetzt is None else jetzt) - tage * 86400
+    with _ziel() as ziel:
+        _zielmarke(ziel)
+        # Der Name beginnt mit dem Zeitpunkt, die Sortierung ist also zeitlich
+        alle = sorted((n for n in ziel.namen() if NAME.fullmatch(n) and stat.S_ISREG(
+            os.stat(n, dir_fd=ziel.fd, follow_symlinks=False).st_mode)), reverse=True)
+        weg = [n for n in alle[BEHALTEN:] if time.mktime(time.strptime(
+            NAME.fullmatch(n)[1], "%Y%m%d-%H%M%S")) < grenze]
+        for n in weg:
+            os.unlink(n, dir_fd=ziel.fd)
+        ziel._ordner_sichern()
+    return len(weg)
+
+
 # ---------------------------------------------------------------- Lesen
 
 def lesen(strom, ablage) -> dict:
@@ -425,16 +447,22 @@ def freigeben(wurzel: Path) -> None:
 
 # ---------------------------------------------------------------- Statusseite
 
-def letzte() -> int:
-    """Zeitpunkt der letzten Gesamtsicherung laut docker/sichern.sh, 0 = keine bekannt."""
+def letzte() -> dict:
+    """Zeitpunkte laut docker/sichern.sh und docker/offline-kopie.sh, 0 = keiner bekannt.
+
+    zeit: letzte gelungene Gesamtsicherung, fehler: letzter Lauf mit Fehler,
+    offline: letzte geprüfte Offline-Kopie.
+    """
     try:
         with open(os.open(os.environ.get("FEE_GESAMTSICHERUNG", ""), os.O_RDONLY | os.O_NOFOLLOW
                           | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as f:
             d = json.loads(f.read(200)) if stat.S_ISREG(os.fstat(f.fileno()).st_mode) else None
     except (OSError, ValueError, RecursionError):
-        return 0
-    zeit = d.get("zeit") if isinstance(d, dict) and d.get("format") == FORMAT else None
-    return zeit if type(zeit) is int and 0 < zeit <= time.time() + 60 else 0
+        d = None
+    if not (isinstance(d, dict) and d.get("format") == FORMAT):
+        d = {}
+    return {k: w if type(w := d.get(k)) is int and 0 < w <= time.time() + 60 else 0
+            for k in ("zeit", "fehler", "offline")}
 
 
 # ---------------------------------------------------------------- Kommandozeile
@@ -463,6 +491,7 @@ BEFEHLE = {
     "uebernehmen": lambda a: uebernehmen(sys.stdin.buffer, ZIEL, a.werte[0], a.werte[1],
                                          int(a.werte[2])),
     "freigeben": lambda a: freigeben(ZIEL),
+    "aufraeumen": lambda a: aufraeumen(int(a.werte[0])),
 }
 
 

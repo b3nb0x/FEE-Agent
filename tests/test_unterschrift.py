@@ -421,6 +421,40 @@ def _archivieren(client):
     return client.delete("/api/mandates/geheimfall").json()["archiv"].rsplit("/", 1)[1]
 
 
+def test_widerruf_im_archiv_ohne_wiederherstellen(fall, tablet):
+    from conftest import konto
+    from fastapi.testclient import TestClient
+
+    import feeagent.db as db
+    from feeagent import server
+    for art in ("einwilligung", "kenntnis", "schweigepflicht"):
+        assert _senden(tablet, _code(fall, _text(fall, art=art, titel=art))).status_code == 200
+    name = _archivieren(fall)
+    assert fall.post(f"{WEG}/1/widerrufen").status_code == 404  # nicht mehr aktiv
+    liste = fall.get(f"/api/archiv/{name}/unterschriften").json()
+    assert {u["art"] for u in liste} == {"einwilligung", "kenntnis", "schweigepflicht"}
+    assert "text" not in liste[0] and "bild" not in liste[0]
+    konto("otto")
+    otto = TestClient(server.app, client=("127.0.0.1", 5))
+    otto.post("/api/login", json={"username": "otto", "password": "test"})
+    assert otto.get(f"/api/archiv/{name}/unterschriften").status_code == 403
+    assert otto.post(f"/api/archiv/{name}/unterschriften/1/widerrufen").status_code == 403
+    assert fall.post(f"/api/archiv/{name}/unterschriften/2/widerrufen").status_code == 409  # Empfang
+    assert fall.post(f"/api/archiv/{name}/unterschriften/9/widerrufen").status_code == 404
+    assert fall.post("/api/archiv/fehlt-1700000000/unterschriften/1/widerrufen").status_code == 404
+    assert fall.post(f"/api/archiv/{name}/unterschriften/1/widerrufen").status_code == 200
+    assert fall.post(f"/api/archiv/{name}/unterschriften/1/widerrufen").status_code == 409
+    assert db.unterschrift(1, "geheimfall")["widerrufen_von"] == "kanzleichef"
+    assert [a["name"] for a in fall.get("/api/archiv").json()] == [name]  # bleibt archiviert
+    # Gibt es den Namen zweimal, wäre unklar, wessen Eintrag gemeint ist
+    from feeagent import agent
+    zweiter = agent.MANDATE_DIR / "_archiv" / "geheimfall-1700000001"
+    zweiter.mkdir()
+    assert fall.post(f"/api/archiv/{name}/unterschriften/3/widerrufen").status_code == 409
+    zweiter.rmdir()
+    assert fall.post(f"/api/archiv/{name}/unterschriften/3/widerrufen").status_code == 200
+
+
 def test_archiv_loeschen_und_gleicher_name(fall, tablet):
     import feeagent.db as db
     tid = _text(fall)

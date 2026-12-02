@@ -64,6 +64,25 @@ hilfscontainer() {
         --tmpfs /tmp:mode=1777,noexec,nosuid,nodev,size=256m "$@"
 }
 
+# Für die Statusseite, FEE-Agent liest nur diese Zeitpunkte: stand_setzen zeit|fehler|offline ZEIT
+stand_setzen() {
+    st_d=geheimnisse/fee-agent
+    [ -d "$st_d" ] && [ ! -L "$st_d" ] && [ ! -L "$st_d/gesamtsicherung.json" ] || return 0
+    st_alt=$(cat "$st_d/gesamtsicherung.json" 2> /dev/null) || st_alt=
+    st_neu=$(mktemp "$st_d/.gesamtsicherung.XXXXXX") || return 0
+    {
+        printf '{"format": 1'
+        for st_k in zeit fehler offline; do
+            st_w=$2
+            [ "$st_k" = "$1" ] || st_w=$(printf '%s' "$st_alt" | sed -n "s/.*\"$st_k\": \([0-9]*\).*/\1/p")
+            [ -z "$st_w" ] || printf ', "%s": %s' "$st_k" "$st_w"
+        done
+        echo '}'
+    } > "$st_neu"
+    [ "$(id -u)" -ne 0 ] || chown 1000:1000 "$st_neu"
+    mv -f "$st_neu" "$st_d/gesamtsicherung.json"
+}
+
 hilfe_beenden() {
     [ -z "$kind" ] || kill "$kind" 2> /dev/null
     # Mit Zeitgrenze: Danach müssen die Dienste auf jeden Fall wieder starten

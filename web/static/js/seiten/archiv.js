@@ -25,6 +25,22 @@ async function loeschen(a, ctx) {
   ctx.neu();
 }
 
+// Ohne Wiederherstellen, sonst begänne der Richtwert nach § 50 BRAO neu
+async function widerruf(a, ctx) {
+  const offen = (await ctx.lesen(pfad('archiv', a.name, 'unterschriften')))
+    .filter(u => u.art !== 'kenntnis' && !u.widerrufen_am);
+  if (!offen.length) { melde('Keine Einwilligung oder Entbindung ohne Widerruf.'); return; }
+  const art = { einwilligung: 'Einwilligung', schweigepflicht: 'Entbindung von der Schweigepflicht' };
+  const ok = await dialog(`Widerruf eintragen: ${a.anzeigename}`, [
+    feld('Eintrag', 'uid', { required: true, optionen: [['', 'Bitte wählen …'], ...offen.map(u =>
+      [u.id, `${art[u.art] || u.art}: ${u.titel}, ${u.name}, ${datum(u.unterschrieben_am)}`])] }),
+    h('p', { class: 'leise' }, 'Der Widerruf gilt nur für die Zukunft und lässt sich nicht rückgängig machen. '
+      + 'Der Eintrag bleibt als widerrufener Nachweis erhalten, der Fall bleibt archiviert.')],
+  { ok: 'Widerruf eintragen', klasse: 'gefahr',
+    pruefe: d => senden(pfad('archiv', a.name, 'unterschriften', d.uid, 'widerrufen')) });
+  if (ok) { melde('Widerruf eingetragen'); ctx.neu(); }
+}
+
 export default async function archiv(ctx) {
   const alle = await ctx.lesen('/api/archiv');
   return h('div', {}, h('h1', {}, 'Archiv'),
@@ -38,6 +54,7 @@ export default async function archiv(ctx) {
           melde(`„${a.anzeigename}" wiederhergestellt`);
           ctx.neu();
         }),
+        knopf('Widerruf eintragen', () => widerruf(a, ctx)),
         knopf('Endgültig löschen', () => loeschen(a, ctx), 'gefahr')),
     ]), 'Das Archiv ist leer.')));
 }

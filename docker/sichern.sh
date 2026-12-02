@@ -3,6 +3,8 @@
 # FEE-Agent bestätigten öffentlichen Schlüssel. Nicht dabei: Caddy samt CA-Schlüssel.
 # Die Dienste stehen dabei kurz still. Danach laufen genau die wieder, die vorher liefen.
 # Aufruf: docker/sichern.sh /PFAD/ZUM/NAS    Anleitung: docs/SICHERUNG.md, Abschnitt 11
+# Danach löscht es dort Gesamtsicherungen, die älter als FEE_GESAMT_TAGE (Vorgabe 90) sind.
+# Die drei neuesten bleiben immer.
 #
 # Rückgabe: 0 = gesichert, 1 = nicht gesichert, 2 = ein Dienst läuft danach nicht richtig,
 # 129/130/141/143 = abgebrochen
@@ -14,6 +16,8 @@ cd "$(dirname "$0")/.."
 
 WARTEN_S=${FEE_SICHERN_WARTEN_S:-900}  # höchstens so lange auf Paperless warten
 case "$WARTEN_S" in ''|*[!0-9]*) abbruch "FEE_SICHERN_WARTEN_S muss eine Zahl sein." ;; esac
+TAGE=${FEE_GESAMT_TAGE:-90}  # so lange bleiben Gesamtsicherungen auf dem Ziel
+case "$TAGE" in ''|*[!0-9]*|0*) abbruch "FEE_GESAMT_TAGE muss eine Zahl ab 1 sein." ;; esac
 
 # ---------------------------------------------------------------- Anhalten und starten
 
@@ -83,6 +87,7 @@ beenden() {
         echo "Die Dienste werden wieder gestartet …" >&2
         dienste_starten || rc=2
     fi
+    [ "$rc" -eq 0 ] || stand_setzen fehler "$(date +%s)"  # zeigt die Statusseite
     exit "$rc"
 }
 trap beenden EXIT
@@ -230,12 +235,12 @@ echo "Prüfen und aufs Ziel kopieren. Die Dienste laufen dabei …"
 read -r summe laenge < "$lauf/meldung"
 schreibend ablegen "$name" "$summe" "$laenge" || { echo "FEHLER: Es wurde nichts gesichert." >&2; exit $((fertig ? 2 : 1)); }
 
-# Für die Statusseite. FEE-Agent liest nur diesen Zeitpunkt.
-if [ -d geheimnisse/fee-agent ] && [ ! -L geheimnisse/fee-agent ]; then
-    stand=$(mktemp geheimnisse/fee-agent/.gesamtsicherung.XXXXXX)
-    printf '{"format": 1, "zeit": %s}\n' "$zeit" > "$stand"
-    [ "$(id -u)" -ne 0 ] || chown 1000:1000 "$stand"
-    mv -f "$stand" geheimnisse/fee-agent/gesamtsicherung.json
-fi
+stand_setzen zeit "$zeit"
 echo "Gesichert: $ziel/$name"
+if schreibend aufraeumen "$TAGE" > "$lauf/geloescht"; then
+    echo "Gelöscht, weil älter als $TAGE Tage: $(cat "$lauf/geloescht") Gesamtsicherung(en)"
+else
+    echo "WARNUNG: Gesichert, aber alte Gesamtsicherungen wurden nicht gelöscht." >&2
+    stand_setzen fehler "$(date +%s)"  # Rückgabe bleibt: gesichert ist trotzdem
+fi
 exit "$fertig"

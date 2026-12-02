@@ -246,6 +246,18 @@ Dagegen kann das NAS allein nicht schützen:
   Schlüssel kann eine passende Datei erstellen. Auch eine bestandene Prüfung beweist nicht, dass
   sie von diesem Rechner stammt.
 
+**Bei der Docker-Installation einmal pro Woche**, Datenträger einstecken und im Ordner von FEE-Agent:
+
+```bash
+docker/offline-kopie.sh /mnt/fee-sicherung /media/usb-sicherung
+```
+
+Das Skript kopiert die neueste Gesamtsicherung vom NAS, vergleicht die Kopie und ersetzt oder
+löscht nie eine vorhandene Datei. Alte Kopien auf dem Datenträger löschst du selbst. Danach den
+Datenträger auswerfen, abziehen und getrennt aufbewahren. Die Statusseite zeigt das Alter der letzten
+geprüften Offline-Kopie und wird nach 7 Tagen rot. Der Vergleich kann aus dem Zwischenspeicher dieses
+Rechners kommen. Entschlüsseln und prüfen lässt sich die Kopie nur auf dem Schlüsselgerät (Abschnitt 12).
+
 ## 7. Jedes Vierteljahr: vollständige Probe auf dem Schlüsselgerät
 
 Das Schlüsselgerät braucht Python 3.11 oder neuer und einen vertrauenswürdigen FEE-Agent-Ordner
@@ -436,13 +448,20 @@ erneut. Bleibt der Fehler, sieh dir `docker compose ps` und `docker compose logs
 
 ### Aufbewahren und aufräumen
 
-**Gesamtsicherungen löscht niemand automatisch.** Die Aufbewahrung muss die Kanzlei erst festlegen.
-Prüfe regelmäßig den freien Platz und den Stand auf der Statusseite. So räumst du auf:
+Nach jeder gelungenen Gesamtsicherung löscht `sichern.sh` auf dem Ziel Gesamtsicherungen, die
+älter als **90 Tage** sind. Die **drei neuesten** bleiben immer, auch wenn sie älter sind, z. B. nach
+einer langen Pause. Eine andere Dauer: `FEE_GESAMT_TAGE=180` vor den Befehl, bei `sudo` dahinter
+(in der systemd-Vorlage als `Environment=FEE_GESAMT_TAGE=180`).
 
-1. Die neueste Sicherung entschlüsseln und vollständig prüfen (Abschnitt 12). Behalte immer mehrere
-   geprüfte Sicherungen und eine Offline-Kopie.
-2. Nur einzelne alte Dateien namens `fee-gesamt-….tar.gpg` löschen, nie mit `*`. Auch an
-   Schnappschüsse, den Papierkorb des NAS und Offline-Kopien denken.
+- Gelöscht werden nur normale Dateien mit genau dem Namen, den `sichern.sh` vergibt
+  (`fee-gesamt-JJJJMMTT-hhmmss-xxxxxxxx.tar.gpg`). Unfertige `.part`-Dateien, Offline-Kopien und
+  alles andere bleiben.
+- Das Alter kommt aus dem Namen und der Uhr dieses Rechners. Steht die Uhr weit vor, löscht es zu viel,
+  aber nie die drei neuesten.
+- Klappt das Löschen nicht, ist die Sicherung trotzdem gelungen. Die Statusseite zeigt dann
+  „Mit Fehler“. Schnappschüsse und den Papierkorb des NAS musst du selbst aufräumen.
+- Prüfe regelmäßig den freien Platz und den Stand auf der Statusseite. Entschlüssele und prüfe
+  regelmäßig die neueste Sicherung (Abschnitt 12).
 
 **Gelöschte Fälle stehen weiter in allen älteren Gesamtsicherungen und ihren Kopien**, auch in
 Paperless. Der Hinweis „Löschung in Sicherungen noch offen" zählt Gesamtsicherungen **nicht** mit.
@@ -485,9 +504,10 @@ WantedBy=timers.target
 
 Danach mit `sudo systemctl daemon-reload` und `sudo systemctl enable --now
 fee-gesamtsicherung.timer` einschalten und die ersten Läufe mit
-`journalctl -u fee-gesamtsicherung` prüfen. **FEE-Agent warnt nicht, wenn ein Lauf scheitert.** Die
-Statusseite zeigt nur das Alter der letzten gelungenen Gesamtsicherung. Richte deshalb eine
-eigene Benachrichtigung ein und sieh regelmäßig nach.
+`journalctl -u fee-gesamtsicherung` prüfen. Die **Statusseite** zeigt die letzte gelungene
+Gesamtsicherung (rot nach 2 Tagen), einen späteren Lauf mit Fehler und die letzte Offline-Kopie.
+Eine E-Mail oder andere Nachricht verschickt FEE-Agent nicht: Sieh regelmäßig nach, oder richte selbst
+eine Benachrichtigung ein. Startet der Timer gar nicht, steht dort nur das wachsende Alter.
 
 ## 12. Gesamtsicherung prüfen und wiederherstellen
 

@@ -21,6 +21,16 @@ function letzterLauf(l) {
     : schlecht(`Fehlgeschlagen am ${zeit(l.beendet)}: ${l.fehler}`);
 }
 
+// Gesamtsicherung (docker/sichern.sh, offline-kopie.sh): rot nach 2 Tagen, Offline-Kopie nach 7
+function gesamt(jetzt, g) {
+  if (!g.zeit) return [['Letzte Gesamtsicherung', g.fehler ? schlecht(`Keine gelungen, Fehler am ${zeit(g.fehler)}`) : 'Keine bekannt']];
+  const zeilen = [['Letzte Gesamtsicherung', (jetzt - g.zeit > 2 * 86400 ? schlecht : gut)(alter(jetzt, g.zeit))]];
+  if (g.fehler > g.zeit) zeilen.push(['Letzter Lauf', schlecht(`Mit Fehler am ${zeit(g.fehler)}, bitte das Protokoll prüfen`)]);
+  zeilen.push(['Letzte Offline-Kopie', !g.offline ? schlecht('Keine bekannt, bitte docker/offline-kopie.sh')
+    : jetzt - g.offline > 7 * 86400 ? schlecht(`${alter(jetzt, g.offline)}, bitte eine neue anlegen`) : gut(alter(jetzt, g.offline))]);
+  return zeilen;
+}
+
 export default async function status({ lesen }) {
   return h('div', {}, h('h1', {}, 'Status'), await bereich(async neu => {
     const s = await lesen('/api/status');
@@ -37,7 +47,7 @@ export default async function status({ lesen }) {
         ['Letzter automatischer Lauf', letzterLauf(s.sicherung.letzte)],
         ['Letzte erfolgreiche automatische', s.sicherung.erfolg ? alter(s.zeit, s.sicherung.erfolg) : 'Keine bekannt'],
         ['Letzte FEE-Sicherung von Hand', s.sicherung.von_hand ? datum(s.sicherung.von_hand) : 'Keine bekannt'],
-        ['Letzte Gesamtsicherung', s.gesamtsicherung ? alter(s.zeit, s.gesamtsicherung) : 'Keine bekannt']]),
+        ...gesamt(s.zeit, s.gesamtsicherung)]),
       teil('Paperless', [
         ['Verbindung', p.stoerung ? schlecht(p.stoerung) : gut('erreichbar')],
         ['Übergabe neuer Dokumente', p.angehalten ? schlecht('nach einer Wiederherstellung angehalten')

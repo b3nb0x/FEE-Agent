@@ -12,6 +12,7 @@ import socket
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import sys
 import tarfile
 import threading
@@ -617,6 +618,72 @@ def test_nach_einem_fehler_laeuft_genau_das_wieder(nachbau, nas, laeuft):
 
 
 @skripte
+def test_fehlschlag_steht_auf_der_statusseite(nachbau, nas):
+    ort, n = nachbau
+    (ort / ".env").touch()
+    (ort / "geheimnisse/fee-agent").mkdir(parents=True)
+    stand = ort / "geheimnisse/fee-agent/gesamtsicherung.json"
+    stand.write_text('{"format": 1, "zeit": 1700000000, "offline": 1700000500}\n')
+    vorher = int(time.time())
+    p = _sichern(ort, nas)
+    assert p.communicate(timeout=60)[0] and p.returncode == 1
+    d = json.loads(stand.read_text())
+    assert d["zeit"] == 1700000000 and d["offline"] == 1700000500 and d["fehler"] >= vorher
+    assert [x.name for x in stand.parent.iterdir()] == ["gesamtsicherung.json"]
+    stand.unlink()
+    stand.symlink_to(ort / "anderswo.json")  # nie über eine Verknüpfung schreiben
+    _sichern(ort, nas).communicate(timeout=60)
+    assert not (ort / "anderswo.json").exists()
+
+
+@skripte
+@pytest.mark.parametrize("tage", ["0", "x", "09", "-1"])
+def test_aufbewahrung_muss_eine_zahl_sein(nachbau, nas, tage, monkeypatch):
+    ort, n = nachbau
+    monkeypatch.setenv("FEE_GESAMT_TAGE", tage)
+    p = _sichern(ort, nas)
+    assert "FEE_GESAMT_TAGE" in p.communicate(timeout=60)[0] and p.returncode == 1
+
+
+DRITTES_GERAET = Path(f"/run/user/{os.getuid()}")
+
+
+@skripte
+def test_offline_kopie(nachbau, nas):
+    if not DRITTES_GERAET.is_dir() or len({os.stat(x).st_dev for x in (
+            "/", ANDERES_GERAET, DRITTES_GERAET)}) < 3:
+        pytest.skip("kein drittes Dateisystem")
+    ort, _ = nachbau
+    (ort / "geheimnisse/fee-agent").mkdir(parents=True)
+    stand = ort / "geheimnisse/fee-agent/gesamtsicherung.json"
+    stand.write_text('{"format": 1, "zeit": 1700000000}\n')
+    usb = Path(tempfile.mkdtemp(dir=DRITTES_GERAET))
+    try:
+        def kopie(*orte):
+            r = subprocess.run(["docker/offline-kopie.sh", *map(str, orte)], cwd=ort,
+                               capture_output=True, text=True, timeout=60)
+            return r.returncode, r.stdout + r.stderr
+        assert kopie(nas, usb) == (1, "Abbruch: Auf dem NAS liegt keine Gesamtsicherung.\n")
+        alt, neu = (f"fee-gesamt-2026060{t}-020000-0a1b2c3d.tar.gpg" for t in (1, 2))
+        (nas / alt).write_bytes(b"alt")
+        (nas / neu).write_bytes(b"neu" * 1000)
+        (nas / "fee-gesamt-29991231-000000-xxxxxxxx.tar.gpg").write_bytes(b"fremd")
+        for falsch in ((nas, nas), (nas, ort), (nas, "relativ"), (nas, usb / "fehlt")):
+            assert kopie(*falsch)[0] == 1 and not list(usb.iterdir())
+        assert "offline" not in stand.read_text()
+        rc, aus = kopie(nas, usb)
+        assert rc == 0, aus
+        assert [x.name for x in usb.iterdir()] == [neu] and (usb / neu).read_bytes() == b"neu" * 1000
+        d = json.loads(stand.read_text())
+        assert d["zeit"] == 1700000000 and d["offline"] > 1700000000
+        (usb / neu).write_bytes(b"kaputt")  # wird nie ersetzt, nur verglichen
+        rc, aus = kopie(nas, usb)
+        assert rc == 1 and "stimmt nicht" in aus and (usb / neu).read_bytes() == b"kaputt"
+    finally:
+        shutil.rmtree(usb)
+
+
+@skripte
 def test_abbruch_und_gleichzeitiger_lauf(nachbau, nas):
     ort, n = nachbau
     (ort / ".env").touch()
@@ -763,25 +830,56 @@ def test_hilfscontainer_haben_nur_die_noetigen_rechte():
 def test_letzte_gesamtsicherung_wird_nicht_blind_uebernommen(tmp_path, monkeypatch):
     datei = tmp_path / "stand.json"
     monkeypatch.setenv("FEE_GESAMTSICHERUNG", str(datei))
-    assert gs.letzte() == 0
+    leer = {"zeit": 0, "fehler": 0, "offline": 0}
+    assert gs.letzte() == leer
     jetzt = int(time.time())
     datei.write_text(json.dumps({"format": 1, "zeit": jetzt - 5}))
-    assert gs.letzte() == jetzt - 5
+    assert gs.letzte() == {**leer, "zeit": jetzt - 5}
+    datei.write_text(json.dumps({"format": 1, "zeit": 7, "fehler": jetzt + 9999, "offline": 9}))
+    assert gs.letzte() == {"zeit": 7, "fehler": 0, "offline": 9}
     for schlecht in ("", "x", "[]", "null", '{"zeit": 5}', '{"format": 1, "zeit": "5"}',
                      '{"format": 1, "zeit": true}', '{"format": 1, "zeit": -5}',
                      json.dumps({"format": 1, "zeit": jetzt + 9999}),
                      json.dumps({"format": 1, "zeit": 5, "x": "y" * 500})):
         datei.write_text(schlecht)
-        assert gs.letzte() == 0, schlecht
+        assert gs.letzte() == leer, schlecht
     datei.unlink()
     datei.symlink_to(tmp_path / "ziel.json")
     (tmp_path / "ziel.json").write_text('{"format": 1, "zeit": 5}')
-    assert gs.letzte() == 0
+    assert gs.letzte() == leer
     datei.unlink()
     os.mkfifo(datei)
-    assert gs.letzte() == 0
+    assert gs.letzte() == leer
     monkeypatch.delenv("FEE_GESAMTSICHERUNG")
-    assert gs.letzte() == 0
+    assert gs.letzte() == leer
+
+
+def test_aufraeumen_behaelt_die_neuesten_und_fremde_dateien(hilfsorte):
+    tag = 86400
+    jetzt = time.mktime(time.strptime("20260601-120000", "%Y%m%d-%H%M%S"))
+
+    def name(tage_alt, kennung="0a1b2c3d"):
+        return f"fee-gesamt-{time.strftime('%Y%m%d-%H%M%S', time.localtime(jetzt - tage_alt * tag))}-{kennung}.tar.gpg"
+    with pytest.raises(SicherungsFehler, match="eingehängt"):  # ohne Marke nie löschen
+        gs.aufraeumen(90, jetzt)
+    (hilfsorte / gs.ZIELMARKE).touch()
+    with pytest.raises(SicherungsFehler, match="mindestens 1"):
+        gs.aufraeumen(0, jetzt)
+    alle = [name(t) for t in (0, 1, 89, 91, 200)]
+    fremd = ["fee-gesamt-alt.tar.gpg", f".{name(300)}.part", name(400, "ZZZZZZZZ"), "notiz.txt"]
+    for n in alle + fremd:
+        (hilfsorte / n).write_text("x")
+    (hilfsorte / name(500)).mkdir()  # nur normale Dateien
+    assert gs.aufraeumen(90, jetzt) == 2
+    assert {p.name for p in hilfsorte.iterdir()} == {gs.ZIELMARKE, *alle[:3], *fremd, name(500)}
+    # Alle uralt (z. B. nach einer langen Pause): die drei neuesten bleiben trotzdem
+    for n in alle[:3]:
+        (hilfsorte / n).unlink()
+    alt = [name(t) for t in (1000, 1001, 1002, 1003)]
+    for n in alt:
+        (hilfsorte / n).write_text("x")
+    assert gs.aufraeumen(90, jetzt) == 1
+    assert {p.name for p in hilfsorte.iterdir()} >= set(alt[:3]) and not (hilfsorte / alt[3]).exists()
 
 
 def test_status_nur_fuer_admins_und_ohne_namen(client, test_env):

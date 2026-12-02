@@ -322,9 +322,9 @@ Die Kanzlei prüft die Identität selbst. Eine Unterschrift gibt Cloud-KI nie fr
   Sie stehen auch im Export (Bild als Base64) und in Sicherungen. Archivieren behält sie,
   endgültiges Löschen entfernt sie aus der Datenbank, nicht aus vorhandenen Kopien.
 - **Widerruf:** nur bei Einwilligungen und Entbindungen. Er gilt für die Zukunft, der Eintrag bleibt
-  als widerrufen sichtbar. Bei archivierten Fällen muss ein Admin den Fall dafür
-  wiederherstellen. **Vorher das Archivdatum notieren:** Beim erneuten Archivieren beginnt der
-  angezeigte Richtwert nach § 50 BRAO neu. Was praktisch folgt, muss die Kanzlei selbst veranlassen.
+  als widerrufen sichtbar. Bei archivierten Fällen trägt ein Admin ihn im **Archiv** ein. Der Fall
+  bleibt dabei archiviert, Archivdatum und Richtwert nach § 50 BRAO bleiben. Was praktisch folgt,
+  muss die Kanzlei selbst veranlassen.
 - **Zurück zu einer älteren Version:** Unterschriften sind dort unsichtbar, und Widerrufe lassen
   sich nicht eintragen. Löscht sie einen Fall, entfernt die Datenbank auch dessen
   Unterschriften. Ein neuer Fall mit gleichem Namen erbt sie nicht. Die älteren Exporte enthalten
