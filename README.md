@@ -46,6 +46,7 @@ Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freig
 |---|---|---|
 | **LM Studio** (lokal, GPU) | `http://localhost:1234/v1` | leer lassen oder Name des geladenen Modells |
 | llama.cpp (lokal) | `http://localhost:8080/v1` | Name des geladenen Modells |
+| Docker: lokale KI im selben Gerät | `http://10.231.77.34:8080/v1` | Vorlage „Lokale KI im selben Gerät (Docker)" |
 | Cloud (OpenRouter, Mistral, …) | `https://openrouter.ai/api/v1` | z. B. `mistralai/mistral-large` + API-Key |
 
 **LM Studio** (empfohlen für den lokalen Betrieb):
@@ -57,6 +58,11 @@ llama.cpp alternativ:
 ```bash
 ./llama-server -m <modell>.gguf --port 8080
 ```
+
+**Mit Docker** gibt es eine lokale KI als eigenen Dienst ohne Internet (Profil `ki-lokal`,
+Vorgabe Ministral 3 3B, Apache-2.0, nur CPU). Sie gilt als lokal und braucht keine Freigabe.
+Einschalten, Speicherbedarf, gemessenes Tempo und Grenzen kleiner Modelle:
+[docs/INSTALLATION.md](docs/INSTALLATION.md#lokale-ki-im-selben-gerät).
 
 ## OCR-/Dokumenten-Werkzeuge (optional, für Dokument-Aufnahme)
 
@@ -519,4 +525,5 @@ mit einem Abbruch melden. **Ihre Sicherungen halten Paperless nicht an** (siehe
 [docs/INSTALLATION.md](docs/INSTALLATION.md) beschreibt Installation, Zertifikat, Update und
 Rückweg. **Wer die alten Compose-Dateien nutzt, liest vor dem Update den Abschnitt
 [Umstieg](docs/INSTALLATION.md#umstieg-von-den-alten-compose-dateien).** Dabei wird nichts
-gelöscht, und das alte Paperless bleibt auf seiner Version. Ollama ist nicht mehr enthalten.
+gelöscht, und das alte Paperless bleibt auf seiner Version. Ollama ist nicht mehr enthalten,
+dafür eine [lokale KI im selben Gerät](docs/INSTALLATION.md#lokale-ki-im-selben-gerät).

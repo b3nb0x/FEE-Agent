@@ -99,6 +99,22 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
     return content
 
 
+def lokale_ki() -> dict | None:
+    """Lokale KI im selben Gerät (Docker-Profil ki-lokal). None = nicht eingerichtet."""
+    url = os.environ.get("FEE_KI_LOKAL_URL", "")
+    if not url:
+        return None
+    # /health steht neben /v1 und antwortet auch während einer laufenden Analyse
+    req = urllib.request.Request(url.rstrip("/").removesuffix("/v1") + "/health")
+    try:
+        with netconfig.http_oeffnen(req, timeout=2, proxy=False) as r:
+            erreichbar = r.status == 200
+    except (OSError, ValueError):  # auch 503: Modell lädt noch oder fehlt
+        erreichbar = False
+    return {"endpoint": url, "modell": os.environ.get("FEE_KI_LOKAL_MODELL", ""),
+            "erreichbar": erreichbar}
+
+
 class Abgebrochen(Exception):
     """Die Analyse ist nicht mehr aktiv."""
 
@@ -130,8 +146,11 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
     def fragen(system: str, user: str) -> str:
         if not darf_senden():
             raise Abgebrochen
+        # Lokal auf einer CPU: lange Fälle brauchen je Schritt mehrere Minuten, eine zweite
+        # Analyse wartet, bis die erste fertig ist (gemessen: docs/INSTALLATION.md)
+        zeit = 600 if netconfig.endpoint_extern(settings["endpoint"]) else 1800
         return llm_chat(settings["endpoint"], settings["model"], system, user,
-                        settings.get("api_key", ""))
+                        settings.get("api_key", ""), timeout=zeit)
 
     for name, instruction in PHASES:
         system = load_soul(name)

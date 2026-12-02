@@ -88,7 +88,8 @@ fi
 for name in $(volumes | cut -d: -f2); do
     ! volume_da "$name" || abbruch "Das Volume $name gibt es schon. Es wurde nichts geändert."
 done
-[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$projekt")" ] \
+# Das KI-Modell gehört nicht zur Sicherung und darf schon da sein
+[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$projekt" | grep -vxF "${projekt}_ki-modelle")" ] \
     || abbruch "Das Projekt $projekt hat schon Volumes. Es wurde nichts geändert."
 
 if [ -n "$neue_env" ]; then  # Das braucht auch „docker compose build“

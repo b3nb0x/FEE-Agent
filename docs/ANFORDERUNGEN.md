@@ -61,6 +61,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | K8 | Getrennte Ziele lokal und cloud, nie ein Ausweichen; kein API-Key geht an einen anderen Anbieter | test_freigabe |
 | K9 | Vor jedem Modellaufruf neu prüfen: Analyse aktiv, Ziel samt API-Key unverändert, lokal noch lokal oder genau die Freigabe vom Start gültig; bei Fehlern nichts senden | test_freigabe |
 | K10 | Widerruf, neues Cloud-Ziel (auch A → B → A), Archivieren und Wiederherstellen beenden die Freigabe. Widerruf und neues Ziel brechen auch Cloud-Analysen ab. In Sicherungen sind alle Freigaben widerrufen | test_freigabe |
+| K11 | Docker: lokale KI im selben Gerät nur mit Profil `ki-lokal`, ohne Internet und Ports, nur für FEE-Agent erreichbar, ohne root, Speicher und CPU begrenzt; gilt als lokal (feste private Adresse). Modell mit Lizenz Apache-2.0 oder MIT, Download nur mit fester Adresse und Prüfsumme, nie über eine vorhandene Datei; nicht in der Gesamtsicherung | test_docker; mit Docker von Hand geprüft (02.12.2026, Testgerät). **Offen:** fachliche Qualität kleiner Modelle, Kanzlei-Gerät |
 | K6 | Nach einem Abbruch beginnt kein neuer Modellaufruf, und es werden keine Falldaten mehr gespeichert | test_analysen, test_sicherheit |
 
 ## Abrechnung
@@ -100,7 +101,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S20 | Docker: nur Caddy im Netzwerk und nur mit HTTPS; alle Dienste ohne root, Capabilities und Schreibrechte außerhalb ihrer Volumes; getrennte Netze; Paperless ohne Internet und nicht veröffentlicht | von Hand geprüft; **offen:** Kanzlei-Gerät, ARM |
 | S21 | Gesamtsicherung im Stillstand, nur verschlüsselt und geprüft; danach laufen genau die Dienste wie vorher, auch bei Fehler und Abbruch; kein Docker-Zugriff für FEE-Agent; ohne CA-Schlüssel; nie automatisch gelöscht | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** echtes NAS, große Datenmengen, Kanzlei-Gerät, Aufbewahrung |
 | S22 | Wiederherstellen nur in eine leere Installation und aus einem vollständig geprüften, nicht vertrauenswürdigen Archiv; ein halber Stand startet nie; vorher ist alles angehalten; eine Probe sendet und löscht nie von selbst | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** Übung auf getrenntem Gerät |
-| S23 | Statusseite nur für Admins, ohne Namen, Sperren, NAS und Änderungen; der Healthcheck liest die Datenbank und bleibt bei langen Schreibaktionen gesund. Zeile „E-Rechnungs-Prüfung (KoSIT)" mit Versionen oder „nicht verfügbar" | test_gesamtsicherung, test_kosit, Browser, mit Docker von Hand geprüft |
+| S23 | Statusseite nur für Admins, ohne Namen, Sperren, NAS und Änderungen; der Healthcheck liest die Datenbank und bleibt bei langen Schreibaktionen gesund. Zeile „E-Rechnungs-Prüfung (KoSIT)" mit Versionen oder „nicht verfügbar"; Zeile „Lokale KI" mit „erreichbar" und Modell, „nicht erreichbar" oder „nicht eingerichtet" | test_gesamtsicherung, test_kosit, test_docker, Browser, mit Docker von Hand geprüft |
 | S9 | Tests berühren nie echte Daten | conftest |
 
 ## Bedienung

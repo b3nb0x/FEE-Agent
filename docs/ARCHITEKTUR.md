@@ -134,6 +134,7 @@ Anleitung: [INSTALLATION.md](INSTALLATION.md).
 | `front` | Caddy, FEE-Agent | nein |
 | `archiv` | FEE-Agent, Paperless | nein |
 | `warteschlange` | Paperless, Valkey | nein |
+| `ki-lokal` | FEE-Agent (`.35`), KI (`.34`, nur mit Profil `ki-lokal`) | nein |
 | `ki` (nur mit `docker-compose.ki.yml`) | FEE-Agent | ja, unbeschränkt |
 
 - **Interne Netze** sind `internal` und `isolated`: Auch der Server selbst hat dort keine
@@ -143,7 +144,12 @@ Anleitung: [INSTALLATION.md](INSTALLATION.md).
   Docker-Gateway von `aussen` ist immer gesperrt (`FEE_GATEWAY_IP`).
 - **Ohne Compose** startet das Abbild nicht, denn `FEE_PROXY_IP` ist darin leer. Sonst ginge die
   Anmeldung unverschlüsselt durchs Netz.
-- **Rechte:** Alle Dienste laufen ohne root (Valkey als 999, sonst 1000), ohne Capabilities, mit
+- **Lokale KI** (Dienst `ki`, llama.cpp, Abbild per Prüfsumme): gilt durch ihre feste private
+  Adresse als lokal (`FEE_KI_LOKAL_URL`, auch die Vorgabe für neue Installationen). Modell nur
+  lesend aus dem Volume `ki-modelle`, das nicht zur Gesamtsicherung gehört. Speicher und CPU
+  begrenzt, eine Anfrage nach der anderen, Antwortlänge begrenzt. Lokale Schritte dürfen
+  30 Minuten dauern statt 10.
+- **Rechte:** Alle Dienste laufen ohne root (Valkey als 999, KI als 65534, sonst 1000), ohne Capabilities, mit
   `no-new-privileges` und schreibgeschützt. Sie schreiben nur in ihre Volumes und in tmpfs. Neue
   Volumes übernehmen die Rechte aus dem Abbild. Der Docker-Socket ist nirgends eingebunden.
 - **Geheimnisse:** `docker/einrichten.sh` legt sie mit Rechten 0600 an, nie im Abbild oder in

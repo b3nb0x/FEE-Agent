@@ -43,7 +43,9 @@ export default async function status({ lesen }) {
         ['Datenbank', s.datenbank ? gut('lesbar') : schlecht('nicht lesbar')],
         ...s.speicher.map(o => ['Freier Speicher', `${gb(o.frei)} von ${gb(o.gesamt)} GB`]),
         ['E-Rechnungs-Prüfung (KoSIT)', s.kosit ? gut(`verfügbar: ${s.kosit.validator}, ${s.kosit.konfiguration}`)
-          : 'nicht verfügbar, E-Rechnungen bleiben ungeprüft']]),
+          : 'nicht verfügbar, E-Rechnungen bleiben ungeprüft'],
+        ['Lokale KI', !s.ki_lokal ? 'nicht eingerichtet' : s.ki_lokal.erreichbar ? gut(`erreichbar, ${s.ki_lokal.modell}`)
+          : schlecht(`nicht erreichbar (${s.ki_lokal.modell}): Profil ki-lokal aus, Modell fehlt oder lädt noch`)]]),
       teil('Sicherungen', [
         ['Automatische FEE-Sicherung', s.sicherung.aktiv ? gut('eingeschaltet') : 'ausgeschaltet'],
         ['Letzter automatischer Lauf', letzterLauf(s.sicherung.letzte)],

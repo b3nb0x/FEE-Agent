@@ -27,6 +27,9 @@ const KANZLEI = [['name', 'Kanzleiname'], ['strasse', 'Straße und Nr.'], ['plz'
 async function modell({ lesen }) {
   const s = await lesen('/api/settings');
 
+  // Lokale KI im selben Gerät (Docker-Profil ki-lokal): Adresse und Modell zugleich
+  const geraet = s.ki_im_geraet;
+
   function kiBereich(vor, { slot, titel, hinweis, anbieter }) {
     const modelle = h('datalist', { id: `modelle-${slot}` });
     const el = name => form.elements[vor + name];
@@ -34,10 +37,12 @@ async function modell({ lesen }) {
     // Schlüssel und Modellliste gehören zum bisherigen Anbieter
     const andereAdresse = () => { el('api_key').value = ''; modelle.replaceChildren(); };
     return h('section', { 'aria-label': titel }, h('h3', {}, titel), h('p', { class: 'leise' }, hinweis),
-      feld('Anbieter', vor + 'anbieter', { optionen: [['', 'Vorlage wählen …'], ...anbieter], onchange: e => {
+      feld('Anbieter', vor + 'anbieter', { optionen: [['', 'Vorlage wählen …'],
+        ...(!vor && geraet ? [[geraet.endpoint, 'Lokale KI im selben Gerät (Docker)']] : []), ...anbieter], onchange: e => {
         if (!e.target.value || el('endpoint').value === e.target.value) return;
         el('endpoint').value = e.target.value;
         andereAdresse();
+        if (!vor && geraet && e.target.value === geraet.endpoint) el('model').value = geraet.model;
       } }),
       feld('Adresse (Endpoint)', vor + 'endpoint', { value: s[vor + 'endpoint'], type: 'url', maxlength: 500,
         oninput: andereAdresse }),

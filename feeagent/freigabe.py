@@ -3,11 +3,14 @@
 Rechnet nur und greift nie auf die Datenbank zu. So kann db.py dieselben
 Regeln innerhalb einer Transaktion anwenden.
 """
+import os
 from urllib.parse import urlsplit
 
 from . import netconfig
 
-STANDARD = {"endpoint": "http://localhost:8080/v1", "model": "local-model"}
+# In Docker die lokale KI im selben Gerät (Profil ki-lokal), sonst llama.cpp auf diesem Rechner
+STANDARD = {"endpoint": os.environ.get("FEE_KI_LOKAL_URL") or "http://localhost:8080/v1",
+            "model": os.environ.get("FEE_KI_LOKAL_MODELL") or "local-model"}
 FELDER = ("endpoint", "model", "api_key")
 CLOUD_MODELL = (":cloud", "-cloud")  # Ollama leitet solche Modelle an die Cloud weiter
 

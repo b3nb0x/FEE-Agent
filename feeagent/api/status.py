@@ -28,6 +28,7 @@ def status(request: Request):
             "von_hand": db.audit_zuletzt("sicherung")},
         "gesamtsicherung": gesamtsicherung.letzte(),
         "kosit": kosit.versionen() if kosit.verfuegbar() else None,
+        "ki_lokal": agent.lokale_ki(),
         "paperless": {
             "stoerung": paperless.erreichbar(), "aktiv": kopien["aktiv"],
             "angehalten": kopien["angehalten"], "zahlen": kopien["zahlen"],

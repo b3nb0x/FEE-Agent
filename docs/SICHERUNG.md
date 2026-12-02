@@ -386,6 +386,9 @@ verschlüsselten Archiv nennt Formatversion, Programmversion, Abbilder und alle 
   symbolische Links, ACLs und andere Zusatzattribute, SQLite-Hilfsdateien (`-shm`), der
   Arbeitsordner `sicherung-arbeit`, Reste gelöschter Fälle und der Zeitpunkt für die Statusseite.
 - Die Abbilder. Sie werden aus dem Quelltext neu gebaut und brauchen dafür meist Internet.
+- Das Modell der [lokalen KI](INSTALLATION.md#lokale-ki-im-selben-gerät) (Volume `ki-modelle`).
+  Nach einer Wiederherstellung mit `docker/ki-modell.sh` neu laden. Ein schon vorhandenes
+  Modell-Volume stört die Wiederherstellung nicht.
 
 **⚠️ Das Archiv enthält alle Daten und Geheimnisse der Kanzlei.** Wer den privaten Schlüssel und
 sein Passwort hat, kann alles lesen.

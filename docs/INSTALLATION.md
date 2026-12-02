@@ -170,9 +170,10 @@ eintragen. Sonst bleiben Löschaufträge offen, und FEE-Agent warnt.
 
 ## KI auf einem eigenen Rechner oder in der Cloud
 
-Die alte Compose-Datei enthielt Ollama. **Das entfällt**, weil vorerst kein lokales Modell
-vorgesehen ist. FEE-Agent hat im Docker-Betrieb zunächst **keine** Verbindung nach außen, also
-auch nicht zur KI. So nutzt du einen eigenen KI-Rechner:
+Die alte Compose-Datei enthielt Ollama. **Das entfällt.** Stattdessen gibt es eine
+[lokale KI im selben Gerät](#lokale-ki-im-selben-gerät). FEE-Agent hat im Docker-Betrieb sonst
+**keine** Verbindung nach außen, also auch nicht zu einer anderen KI. So nutzt du einen eigenen
+KI-Rechner:
 
 1. Dort einen OpenAI-kompatiblen Dienst starten und per Firewall nur für den FEE-Agent-Server
    freigeben. Viele solcher Dienste haben keine Anmeldung. Über `http://` laufen Mandatsinhalte
@@ -188,6 +189,67 @@ auch nicht zur KI. So nutzt du einen eigenen KI-Rechner:
 
 Zum Ausschalten `#` wieder eintragen und `docker compose up -d` ausführen. Danach mit
 `docker network inspect fee-kanzlei_ki` prüfen, dass kein Container mehr darin ist.
+
+### Lokale KI im selben Gerät
+
+Ein kleines Sprachmodell läuft als eigener Dienst `ki` (llama.cpp) neben FEE-Agent. Es hat kein
+Internet, keine Ports und ist nur für FEE-Agent erreichbar, unter der festen Adresse
+`http://10.231.77.34:8080/v1` (mit eigenem `FEE_DOCKER_PRAEFIX` entsprechend). Die Adresse ist
+privat und gilt deshalb als **lokal**: keine Cloud-Freigabe nötig, die Daten bleiben im Gerät.
+
+Vorgabe ist **Ministral 3 3B Instruct** (Mistral AI, Dezember 2025, Lizenz **Apache-2.0**, also
+auch kommerziell nutzbar; Datei Q4_K_M, 2,1 GB). Es spricht offiziell Deutsch.
+
+1. Modell laden (einmal, etwa 2,1 GB aus dem Internet): `docker/ki-modell.sh`. Das Skript lädt
+   eine fest eingetragene Datei von Hugging Face (fester Stand), prüft ihre SHA-256 und legt sie
+   erst danach in das Volume `ki-modelle`. Eine vorhandene Datei prüft es nur und ersetzt sie nie.
+2. In `.env` `COMPOSE_PROFILES=ki-lokal` eintragen, mit Paperless `COMPOSE_PROFILES=paperless,ki-lokal`.
+3. `docker compose up -d --wait`.
+4. „Verwaltung" → Lokales Modell → Anbieter „Lokale KI im selben Gerät (Docker)", dann
+   „Verbindung testen" und „Speichern". In einer neuen Installation ist sie schon eingetragen.
+5. Statusseite: Zeile „Lokale KI" zeigt „erreichbar" und den Modellnamen.
+
+Ausschalten: `ki-lokal` aus `COMPOSE_PROFILES` entfernen, `docker compose up -d --remove-orphans`.
+Das Modell bleibt im Volume. Ganz entfernen: `docker volume rm fee-kanzlei_ki-modelle`.
+
+**Speicher und Tempo** (gemessen am 02.12.2026 auf dem Testgerät: Ryzen 3 5300U, 4 Kerne,
+9 GB RAM, keine GPU, daneben lief eine zweite FEE-Agent-Installation):
+
+| | Wert |
+|---|---|
+| Arbeitsspeicher des Dienstes | 2,9 GB bereit, höchstens 3,0 GB gemessen |
+| Kurze Frage, Antwort in drei Sätzen (140 Tokens) | 15 Sekunden |
+| Lesen: ein Fall mit 5300 Tokens (etwa 15 Seiten) | 130 Sekunden (40 Tokens/s) |
+| Schreiben | 9 Tokens/s bei kurzem Text, nach langem Text nur noch 3 |
+| Eine ganze Analyse (5 Schritte, geschätzt) | grob 10 bis 40 Minuten, je nach Länge des Falls |
+
+Einstellbar in `.env` (siehe `.env.example`): `FEE_KI_SPEICHER` (Vorgabe 5g, für 8–16 GB RAM),
+`FEE_KI_CPUS` (Vorgabe 4, ganze Zahl), `FEE_KI_KONTEXT` (8192 Tokens, etwa 25 Seiten; mehr kostet
+etwa 0,9 GB je weitere 8192) und `FEE_KI_ANTWORT` (höchstens 1024 Tokens je Antwort). Es läuft
+immer nur eine Anfrage, eine zweite Analyse wartet. FEE-Agent wartet lokal bis zu 30 Minuten je
+Schritt. Ist ein Fall länger als der Kontext, bricht der Schritt mit einer Fehlermeldung ab
+oder die Antwort endet vorzeitig.
+„Verbindung testen" kann scheitern, solange eine Analyse läuft.
+
+**Grenzen:** Ein Modell dieser Größe formuliert flüssig, macht aber deutlich mehr inhaltliche
+Fehler als große Cloud-Modelle, verwechselt Normen und erfindet Einzelheiten. Es hat **keine
+Rechtsdatenbank** und kein Wissen über aktuelle Rechtsprechung. Im Test nannte es für die
+außerordentliche Kündigung eine erfundene Klagefrist von einer Woche („§ 7 KSchG"). Jedes
+Ergebnis ist ein Entwurf, der vollständig geprüft werden muss.
+
+**Anderes Modell** (eigene Verantwortung für Lizenz, Herkunft und Qualität): GGUF-Datei mit
+Rechten 0444 in das Volume legen. Liegt sie im aktuellen Ordner:
+
+```bash
+docker run --rm --entrypoint install -v fee-kanzlei_ki-modelle:/modelle -v "$PWD":/neu:ro \
+  "$(docker compose --profile ki-lokal config --images ki)" -m 444 /neu/DATEI.gguf /modelle/
+```
+
+Dann `FEE_KI_MODELL=DATEI.gguf` in `.env` und `docker compose up -d --wait`. Für die Kanzlei nur
+Modelle mit einer Lizenz, die kommerzielle Nutzung erlaubt (z. B. Apache-2.0 oder MIT).
+`docker/ki-modell.sh` lädt nur die Vorgabe.
+
+Das Volume `ki-modelle` gehört **nicht** zur Gesamtsicherung, das Modell lässt sich neu laden.
 
 ## Update und Rückweg
 

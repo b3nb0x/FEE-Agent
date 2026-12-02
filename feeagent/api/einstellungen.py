@@ -1,5 +1,6 @@
 """KI-Ziele (lokal und cloud) und Kanzleidaten."""
 import json
+import os
 import urllib.request
 from typing import Literal
 
@@ -56,7 +57,10 @@ def get_settings(request: Request):
             "api_key": lokal["api_key"] if admin else "",
             "cloud_endpoint": cloud["endpoint"], "cloud_model": cloud["model"],
             "cloud_api_key": cloud["api_key"] if admin else "",
-            "stundensatz": cfg.get("stundensatz", "")}
+            "stundensatz": cfg.get("stundensatz", ""),
+            # Vorlage für das lokale Ziel, nur wenn es den Dienst im selben Gerät gibt
+            **({"ki_im_geraet": {"endpoint": url, "model": os.environ.get("FEE_KI_LOKAL_MODELL", "")}}
+               if (url := os.environ.get("FEE_KI_LOKAL_URL")) else {})}
 
 
 @router.post("/api/test")

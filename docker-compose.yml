@@ -1,6 +1,7 @@
 # FEE-Agent hinter Caddy (HTTPS), auf Wunsch mit Paperless. Anleitung: docs/INSTALLATION.md
 #
 #   Geräte → Caddy → FEE-Agent → Paperless → Valkey
+#                         └→ lokale KI (Profil ki-lokal)
 #
 # Jeder Pfeil ist ein eigenes Netz. Nur Caddy hat Ports im Netzwerk. „internal“ heißt: kein
 # Internet. Mit „isolated“ hat auch der Rechner selbst keine Adresse in diesem Netz.
@@ -53,6 +54,9 @@ services:
       FEE_PAPERLESS_URL: http://paperless:8000
       FEE_PAPERLESS_ZUGANG: /geheimnisse/paperless.json
       FEE_GESAMTSICHERUNG: /geheimnisse/gesamtsicherung.json
+      # Lokale KI im selben Gerät (Dienst ki). Feste private Adresse: gilt als lokal.
+      FEE_KI_LOKAL_URL: http://${FEE_DOCKER_PRAEFIX:-10.231.77}.34:8080/v1
+      FEE_KI_LOKAL_MODELL: ${FEE_KI_MODELL:-Ministral-3-3B-Instruct-2512-Q4_K_M.gguf}
       # FEE_BACKUP_EXTERN: /sicherung
     tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev,size=${FEE_TMP_GROESSE:-1g}"]
     volumes:
@@ -74,6 +78,8 @@ services:
       front:
         ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.19
       archiv: {}
+      ki-lokal:
+        ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.35
 
   paperless:
     <<: *schutz
@@ -123,6 +129,50 @@ services:
     volumes: ["valkey-daten:/data"]
     networks: [warteschlange]
 
+  # Lokale KI (llama.cpp), nur für FEE-Agent erreichbar. Modell laden: docker/ki-modell.sh
+  ki:
+    <<: *schutz
+    profiles: [ki-lokal]
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:7749304db2a3d77d469eaebd7c7d094a54e132ad3e060955531bca4cdcba0373
+    user: "65534:65534"
+    command:
+      - --model
+      - /modelle/${FEE_KI_MODELL:-Ministral-3-3B-Instruct-2512-Q4_K_M.gguf}
+      - --alias
+      - ${FEE_KI_MODELL:-Ministral-3-3B-Instruct-2512-Q4_K_M.gguf}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --threads
+      - ${FEE_KI_CPUS:-4}
+      - --ctx-size
+      - ${FEE_KI_KONTEXT:-8192}
+      # Obergrenze je Antwort: Auf einer CPU dauert jedes Wort spürbar
+      - --n-predict
+      - ${FEE_KI_ANTWORT:-1024}
+      # Eine Anfrage nach der anderen, jede mit dem ganzen Kontext
+      - --parallel
+      - "1"
+      - --no-webui
+      # Modell ganz im eigenen Speicher: Sonst verdrängen andere Dienste es, und jedes Wort
+      # muss wieder von der Festplatte gelesen werden
+      - --load-mode
+      - none
+    mem_limit: ${FEE_KI_SPEICHER:-5g}
+    memswap_limit: ${FEE_KI_SPEICHER:-5g}
+    cpus: ${FEE_KI_CPUS:-4}
+    tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev,size=64m"]
+    volumes: ["ki-modelle:/modelle:ro"]
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+      interval: 60s
+      start_period: 300s  # Modell laden
+      start_interval: 5s
+    networks:
+      ki-lokal:
+        ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.34
+
 networks:
   aussen:
     enable_ipv6: false
@@ -140,6 +190,11 @@ networks:
         - subnet: ${FEE_DOCKER_PRAEFIX:-10.231.77}.16/28
   archiv: *intern
   warteschlange: *intern
+  ki-lokal:
+    <<: *intern
+    ipam:
+      config:
+        - subnet: ${FEE_DOCKER_PRAEFIX:-10.231.77}.32/28
 
 volumes:
   caddy-daten:
@@ -147,6 +202,8 @@ volumes:
   paperless-daten:
   paperless-dokumente:
   valkey-daten:
+  # Nicht in der Gesamtsicherung: Das Modell lässt sich neu laden
+  ki-modelle:
 
 secrets:
   paperless-schluessel:
