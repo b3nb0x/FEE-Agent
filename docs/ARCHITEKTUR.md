@@ -22,6 +22,7 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
 | `unterschrift.py` | Codes, Begrenzung der Versuche und Bildprüfung für Unterschriften |
 | `paperless.py` | Kopien an Paperless übergeben, prüfen, suchen und löschen; die Zustände stehen oben in der Datei |
 | `xmlpruefung.py` | XML ohne DTD lesen und entscheiden, was nie an Paperless darf. Rechnet nur |
+| `kosit.py` | E-Rechnungen mit dem KoSIT-Validator prüfen (Java-Unterprozess, ohne Datenbank) |
 | `datenschutz.py` | Vorlage und Prüfregeln für den Hinweis am Anfrageformular |
 | `fristen.py`, `rvg.py`, `xrechnung.py`, `ocr.py`, … | Fachlogik ohne Web-Bezug |
 | `schema.py` | Tabellen und Migrationen, nur hinzufügend |
@@ -114,7 +115,14 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
     nichts und berührt nie das NAS. Paperless fragt sie nur über `paperless.erreichbar()`
     (3 Sekunden, höchstens zwei gleichzeitig). `gesamtsicherung.json` ist nie in einem Archiv und
     darf nie daraus wiederhergestellt werden.
-25. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
+25. **KoSIT-Prüfung:** Java läuft als Unterprozess mit eigenem Temp-Ordner, höchstens 60 Sekunden,
+    256 MB Heap und nie zwei Läufe gleichzeitig. Vorher sperrt `xmlpruefung.text()` DOCTYPE und
+    Entities, auch im Bericht. Das Ergebnis kommt nur aus dem Bericht (nie aus der Konsole),
+    ohne `documentData`, Meldungen gekürzt. Bei eigenen Rechnungen gilt ein Ergebnis nur für
+    die Datei mit genau dieser SHA-256: Erzeugt eine neue Version andere Bytes, wird beim
+    Herunterladen neu geprüft. Gespeichert wird nur das erste endgültige Ergebnis, der Auslöser
+    `rechnung_kosit_unveraenderlich` verhindert jede spätere Änderung.
+26. **Neue Funktion:** Anforderung eintragen → Test schreiben → umsetzen → im Browser prüfen.
 
 ## Docker
 
@@ -155,5 +163,8 @@ Anleitung: [INSTALLATION.md](INSTALLATION.md).
   | Archiv prüfen | 1000 | keine | Archiv über die Eingabe, beschreibbar ist nur der Arbeitsordner |
   | Entpacken und freigeben | root | `CHOWN` | Stellt die Eigentümer wieder her, nur neue Volumes sind eingehängt. Rechte werden vor dem Eigentümer gesetzt, deshalb reicht das |
 
+- **KoSIT-Validator** (Apache-2.0) und seine Konfiguration lädt der Bau nur mit fester
+  SHA-256 nach `/opt/kosit` (root, nur lesbar). Java (`openjdk-21-jre-headless`) kommt aus
+  Debian. Zur Laufzeit gibt es kein Netz, der Validator schreibt nur in `/tmp`.
 - **Paperless** hat keinen gemeinsamen Ordner mit FEE-Agent. Der Plugin-Ordner
   `docker/paperless/` steht wegen der GPL für sich.

@@ -46,7 +46,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | D8 | Löschen eines Falls erzeugt dauerhafte Löschaufträge ohne Namen, auch in älteren Versionen und während eines Uploads. Nur bei passendem Besitzer und Titel löschen; „gelöscht" erst, wenn Dokument, Suche und Papierkorb leer sind und keine Aufgabe läuft. Offene sind sichtbar | test_paperless (mit 8423694 und 913ee84); von Hand geprüft |
 | D9 | Täglicher Abgleich: fehlende, abweichende und nicht zugeordnete Kopien sowie geänderte Originale melden, nichts davon löschen | test_paperless; von Hand geprüft |
 | D10 | Suche um Paperless-Treffer aktiver Fälle ergänzen: ohne Doppelte, als reiner Text; die eigenen Treffer warten nie darauf | test_paperless, Browser (01.12.2026) |
-| D11 | Rechnungen an die Kanzlei ohne Fall: nur Admins, nur als Download, ohne KI und Fristen, nie löschen; in Sicherungen enthalten | test_paperless, Browser (01.12.2026). **Offen:** Aufbewahrung steuerlich klären, KoSIT-Prüfung |
+| D11 | Rechnungen an die Kanzlei ohne Fall: nur Admins, nur als Download, ohne KI und Fristen, nie löschen; in Sicherungen enthalten. XML-Rechnungen beim Hochladen mit KoSIT prüfen, Ergebnis speichern und zeigen; abgelehnte bleiben gespeichert | test_paperless, test_kosit, Browser (01.12.2026). **Offen:** Aufbewahrung steuerlich klären |
 | D12 | Paperless-Zugang: eigener Nutzer mit genau den nötigen Rechten, Token nur als Datei. Wiederholte Einrichtung verdoppelt nichts und übernimmt nichts Fremdes. Kopien einer Sicherung senden und löschen nie von selbst; ein anderes Paperless wird nie angefasst | test_paperless; von Hand geprüft |
 
 ## KI-Analyse
@@ -68,7 +68,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 |---|---|---|
 | A1 | RVG-Gebühren nach § 13 RVG / Anlage 2 (Stand 2025) | test_regression |
 | A2 | Rechnungen mit festgeschriebenen Pflichtangaben und eindeutiger Nummer | test_runde3, test_regression |
-| A3 | XRechnung 3.0 | **offen:** KoSIT-Prüfung steht aus, daher „ungeprüft" |
+| A3 | XRechnung 3.0, beim Erstellen mit dem KoSIT-Validator geprüft (19 % und § 19 UStG bestehen). Erstes Ergebnis unveränderlich gespeichert; Dateiname und Anzeige nennen „geprüft", „abgelehnt" oder „ungeprüft" (ohne Validator). Prüft Form und Regeln, nicht die steuerliche Richtigkeit | test_kosit, test_regression |
 | A4 | Storno, Auslagen, Vorschüsse, Auslandsfälle | **nicht enthalten**, erst steuerlich klären |
 
 ## Sicherheit und Betrieb
@@ -96,7 +96,7 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | S20 | Docker: nur Caddy im Netzwerk und nur mit HTTPS; alle Dienste ohne root, Capabilities und Schreibrechte außerhalb ihrer Volumes; getrennte Netze; Paperless ohne Internet und nicht veröffentlicht | von Hand geprüft; **offen:** Kanzlei-Gerät, ARM |
 | S21 | Gesamtsicherung im Stillstand, nur verschlüsselt und geprüft; danach laufen genau die Dienste wie vorher, auch bei Fehler und Abbruch; kein Docker-Zugriff für FEE-Agent; ohne CA-Schlüssel; nie automatisch gelöscht | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** echtes NAS, große Datenmengen, Kanzlei-Gerät, Aufbewahrung |
 | S22 | Wiederherstellen nur in eine leere Installation und aus einem vollständig geprüften, nicht vertrauenswürdigen Archiv; ein halber Stand startet nie; vorher ist alles angehalten; eine Probe sendet und löscht nie von selbst | test_gesamtsicherung, mit Docker von Hand geprüft; **offen:** Übung auf getrenntem Gerät |
-| S23 | Statusseite nur für Admins, ohne Namen, Sperren, NAS und Änderungen; der Healthcheck liest die Datenbank und bleibt bei langen Schreibaktionen gesund | test_gesamtsicherung, Browser, mit Docker von Hand geprüft |
+| S23 | Statusseite nur für Admins, ohne Namen, Sperren, NAS und Änderungen; der Healthcheck liest die Datenbank und bleibt bei langen Schreibaktionen gesund. Zeile „E-Rechnungs-Prüfung (KoSIT)" mit Versionen oder „nicht verfügbar" | test_gesamtsicherung, test_kosit, Browser, mit Docker von Hand geprüft |
 | S9 | Tests berühren nie echte Daten | conftest |
 
 ## Bedienung

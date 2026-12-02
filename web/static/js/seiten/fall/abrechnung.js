@@ -1,9 +1,16 @@
 // Zeiten, Rechnungsempfänger und Rechnungen
-import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, melde, senden,
+import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, kosit, melde, senden,
   tabelle } from '../../kern.js';
 
 const stunden = min => `${(min / 60).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std.`;
 const ZAHLUNG = { offen: 'Offen', bezahlt: 'Bezahlt', mahnung: 'Mahnung' };
+// Nur eine akzeptierte Datei gilt als geprüft. Der Server nennt das Ergebnis im Dateinamen.
+const WARNUNG = {
+  abgelehnt: ['Abgelehnte XRechnung', 'Der KoSIT-Validator hat diese Datei abgelehnt. Nicht versenden, '
+    + 'erst die Meldungen klären.'],
+  ungeprueft: ['Ungeprüfte XRechnung', 'Die Datei konnte nicht mit dem offiziellen KoSIT-Validator geprüft '
+    + 'werden.\nDatei erst nach einer eigenen erfolgreichen Prüfung versenden.'],
+};
 
 const zeiten = ({ url, lesen }, rechnungenNeu) => bereich(async neu => {
   const { eintraege, summe } = await lesen(url('zeiten'));
@@ -56,23 +63,26 @@ function rechnungen({ url, lesen }, setzeNeu) {
           + 'Die Rechnung lässt sich danach nicht ändern oder löschen. Storno gibt es noch nicht.',
         'Rechnung erstellen', 'haupt')) return;
         const r = await senden(url('rechnungen'), { stundensatz: d.stundensatz });
-        melde(`Rechnung ${r.nummer} erstellt`);
+        melde(r.kosit?.status === 'abgelehnt' ? `Rechnung ${r.nummer} erstellt, aber die E-Rechnung wurde abgelehnt`
+          : `Rechnung ${r.nummer} erstellt`, r.kosit?.status === 'abgelehnt');
         await neu();
       }, feld('Stundensatz netto in € (leer = aus den Einstellungen)', 'stundensatz',
         { inputmode: 'decimal', placeholder: 'z. B. 180,00' }),
       h('button', { type: 'submit', class: 'haupt' }, 'Rechnung erstellen')),
-      tabelle(['Nummer', 'Datum', 'Netto', 'Status', ''], alle.map(r => [
+      tabelle(['Nummer', 'Datum', 'Netto', 'Status', 'E-Rechnung', ''], alle.map(r => [
         h('strong', {}, r.nummer), datum(r.datum), euro(r.betrag),
         [ZAHLUNG[r.zahlstatus] || 'Offen', r.gezahlt_am && ` (${datum(r.gezahlt_am)})`],
+        kosit(r.kosit),
         h('div', { class: 'knoepfe' },
           h('a', { class: 'knopf', href: url('rechnungen', r.id, 'druck'), target: '_blank', rel: 'noopener' }, 'Drucken'),
-          knopf('XRechnung (ungeprüft)', async () => {
-            if (!await frage('Ungeprüfte XRechnung', 'Das Format wurde noch nicht mit dem offiziellen KoSIT-Validator '
-              + 'geprüft.\nDatei erst nach einer eigenen erfolgreichen Prüfung versenden.', 'Herunterladen', 'haupt')) return;
+          knopf('XRechnung', async () => {
             const a = await fetch(url('rechnungen', r.id, 'xrechnung'));
             if (!a.ok) throw new Error((await a.json()).detail);
+            const name = /filename="([^"]+)"/.exec(a.headers.get('content-disposition'))[1];
+            const art = name.endsWith('-abgelehnt.xml') ? 'abgelehnt' : name.endsWith('-ungeprueft.xml') ? 'ungeprueft' : '';
+            if (art && !await frage(...WARNUNG[art], 'Trotzdem herunterladen', 'haupt')) return neu();
             const ziel = URL.createObjectURL(await a.blob());
-            h('a', { href: ziel, download: `${r.nummer}-xrechnung-ungeprueft.xml` }).click();
+            h('a', { href: ziel, download: name }).click();
             setTimeout(() => URL.revokeObjectURL(ziel), 10000);
           }),
           istAdmin() && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen')).map(s => zahlung(r, s)))]),

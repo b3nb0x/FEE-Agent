@@ -4,7 +4,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from .. import agent, autosicherung, db, gesamtsicherung, paperless
+from .. import agent, autosicherung, db, gesamtsicherung, kosit, paperless
 from .gemeinsam import require_admin
 
 router = APIRouter()
@@ -27,6 +27,7 @@ def status(request: Request):
                             for r in auto["laeufe"] if r["status"] != "laeuft"), None),
             "von_hand": db.audit_zuletzt("sicherung")},
         "gesamtsicherung": gesamtsicherung.letzte(),
+        "kosit": kosit.versionen() if kosit.verfuegbar() else None,
         "paperless": {
             "stoerung": paperless.erreichbar(), "aktiv": kopien["aktiv"],
             "angehalten": kopien["angehalten"], "zahlen": kopien["zahlen"],

@@ -3,9 +3,8 @@
 shortcut: nur deutsche Kanzlei und deutsche Empfänger, nur Zeithonorar, 19 %
 USt oder Kleinunternehmer (§ 19 UStG). Ausland, Reverse Charge, Auslagen,
 Vorschüsse, Storno und andere Steuersätze erst nach steuerlicher Klärung.
-Noch NICHT mit dem KoSIT-Validator geprüft: Export bleibt als ungeprüft
-gekennzeichnet, bis Beispielrechnungen alle Regeln bestehen. Die steuerliche
-Richtigkeit prüft auch der Validator nicht.
+Jede Datei prüft kosit.py mit dem KoSIT-Validator, sofern eingerichtet. Die
+steuerliche Richtigkeit prüft auch der Validator nicht.
 """
 import re
 from datetime import date, timedelta

@@ -30,15 +30,16 @@ _schema_lock = threading.Lock()
 
 
 def conn() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    DB_PATH.touch(mode=0o600)
-    if DB_PATH.stat().st_mode & 0o077:  # Mandatsdaten + API-Key: nur Besitzer
-        DB_PATH.chmod(0o600)
-    c = sqlite3.connect(DB_PATH)
+    pfad = DB_PATH  # einmal lesen: wechselt DB_PATH dazwischen, gälte sonst die falsche Datei als angelegt
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    pfad.touch(mode=0o600)
+    if pfad.stat().st_mode & 0o077:  # Mandatsdaten + API-Key: nur Besitzer
+        pfad.chmod(0o600)
+    c = sqlite3.connect(pfad)
     with _schema_lock:
-        if DB_PATH not in _bereit:
+        if pfad not in _bereit:
             schema.anlegen(c)
-            _bereit.add(DB_PATH)
+            _bereit.add(pfad)
     return c
 
 
@@ -415,20 +416,28 @@ def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict,
     return rechnung(rid, mandate)
 
 
+def rechnung_kosit(rid: int, ergebnis: dict) -> None:
+    """Nur das erste Ergebnis bleibt, ein Auslöser verhindert spätere Änderungen."""
+    with conn() as c:
+        c.execute("UPDATE rechnungen SET kosit=? WHERE id=? AND kosit IS NULL",
+                  (json.dumps(ergebnis, ensure_ascii=False), rid))
+
+
 def rechnungen(mandate: str) -> list:
     with conn() as c:
-        return [dict(zip(("id", "mandate", "nummer", "datum", "stundensatz",
-                          "summe_min", "betrag", "zahlstatus", "gezahlt_am"), row))
+        return [{**dict(zip(("id", "mandate", "nummer", "datum", "stundensatz",
+                             "summe_min", "betrag", "zahlstatus", "gezahlt_am"), row[:9])),
+                 "kosit": json.loads(row[9]) if row[9] else None}
                 for row in c.execute(
-                    "SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am "
-                    "FROM rechnungen WHERE mandate=? ORDER BY id DESC", (mandate,))]
+                    "SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,"
+                    "kosit FROM rechnungen WHERE mandate=? ORDER BY id DESC", (mandate,))]
 
 
 def rechnung(rid: int, mandate: str) -> dict | None:
     """Rechnung mit Positionen (die zugehörigen Zeiten)."""
     with conn() as c:
-        row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,daten "
-                        "FROM rechnungen WHERE id=? AND mandate=?",
+        row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,daten,"
+                        "kosit FROM rechnungen WHERE id=? AND mandate=?",
                         (rid, mandate)).fetchone()
         if not row:
             return None
@@ -438,7 +447,21 @@ def rechnung(rid: int, mandate: str) -> dict | None:
             "stundensatz": row[4], "summe_min": row[5], "betrag": row[6],
             "zahlstatus": row[7] or "offen", "gezahlt_am": row[8] or "",
             "daten": json.loads(row[9]) if row[9] else None,
+            "kosit": json.loads(row[10]) if row[10] else None,
             "positionen": [{"datum": p[0], "minuten": p[1], "text": p[2]} for p in pos]}
+
+
+def kanzleirechnung_pruefung_setzen(datei: str, ergebnis: dict) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO kanzleirechnung_pruefungen VALUES(?,?)",
+                  (datei, json.dumps(ergebnis, ensure_ascii=False)))
+
+
+def kanzleirechnung_pruefungen() -> dict:
+    """Dateiname → letztes KoSIT-Ergebnis."""
+    with conn() as c:
+        return {d: json.loads(e) for d, e in
+                c.execute("SELECT datei, ergebnis FROM kanzleirechnung_pruefungen")}
 
 
 # ------------------------------------------------------------------ Vorlagen

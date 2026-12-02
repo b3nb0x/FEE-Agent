@@ -177,6 +177,9 @@ CREATE TRIGGER IF NOT EXISTS datenschutz_unveraenderlich BEFORE UPDATE ON datens
     BEGIN SELECT RAISE(ABORT, 'Fassungen sind unveränderlich'); END;
 CREATE TRIGGER IF NOT EXISTS datenschutz_nicht_loeschen BEFORE DELETE ON datenschutz_fassungen
     BEGIN SELECT RAISE(ABORT, 'Fassungen sind unveränderlich'); END;
+-- KoSIT-Prüfung eingehender XML-Rechnungen an die Kanzlei, je Datei das letzte Ergebnis (JSON)
+CREATE TABLE IF NOT EXISTS kanzleirechnung_pruefungen(
+    datei TEXT PRIMARY KEY, ergebnis TEXT NOT NULL);
 """
 
 # Nachträglich hinzugekommene Spalten: (Tabelle, Spalte, Typ)
@@ -192,7 +195,15 @@ SPALTEN = [
     ("mandate_meta", "status", "TEXT DEFAULT ''"),
     ("analysen", "freigabe_id", "INTEGER"),  # NULL = lokal
     ("mandate_meta", "datenschutz_id", "INTEGER"),  # Hinweis, der bei der Online-Anfrage galt
+    ("rechnungen", "kosit", "TEXT"),         # erstes KoSIT-Ergebnis (JSON), NULL = ungeprüft
 ]
+
+# Braucht Spalten aus SPALTEN, steht deshalb nicht in TABELLEN
+NACH_SPALTEN = """
+CREATE TRIGGER IF NOT EXISTS rechnung_kosit_unveraenderlich BEFORE UPDATE OF kosit ON rechnungen
+    WHEN OLD.kosit IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'KoSIT-Ergebnisse sind unveränderlich'); END;
+"""
 
 
 def anlegen(c) -> None:
@@ -202,3 +213,4 @@ def anlegen(c) -> None:
         for tabelle, spalte, typ in SPALTEN:
             if spalte not in [r[1] for r in c.execute(f"PRAGMA table_info({tabelle})")]:
                 c.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
+    c.executescript(NACH_SPALTEN)

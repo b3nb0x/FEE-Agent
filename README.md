@@ -168,9 +168,20 @@ Apache License 2.0 (siehe `LICENSE`)
   Mandat (Empfänger) speichern. Sie werden in der Rechnung festgeschrieben. Nur
   Deutschland, Zeithonorar, 19 % USt. oder § 19 UStG. Storno, Auslagen, Vorschüsse
   und Auslandsfälle fehlen. Steuerlich und nach § 10 RVG prüfen lassen.
-- **XRechnung (ungeprüft):** Der Export wurde noch nicht mit dem offiziellen
-  [KoSIT-Validator](https://github.com/itplr-kosit/validator) geprüft. **Jede Datei vor
-  dem Versand damit prüfen.** Der Validator prüft nicht die steuerliche Richtigkeit.
+- **XRechnung und KoSIT-Prüfung:** Im Docker-Abbild prüft der offizielle
+  [KoSIT-Validator](https://github.com/itplr-kosit/validator) 1.6.3 mit der Konfiguration
+  XRechnung 3.0.2 (2026-08-31) jede neue Rechnung beim Erstellen. Das erste Ergebnis wird
+  unveränderlich gespeichert und in der Rechnungsliste gezeigt, Meldungen aufklappbar. Der
+  Dateiname sagt, was gilt: `…-xrechnung.xml` (bestanden), `…-xrechnung-abgelehnt.xml`
+  (nicht versenden, erst die Meldungen klären), `…-xrechnung-ungeprueft.xml` (ohne Validator,
+  z. B. bei einer Installation ohne Docker und Java, oder Prüfung gescheitert). Eine
+  abgelehnte Rechnung ist trotzdem erstellt (Nummer vergeben, Zeiten berechnet). Alte
+  Rechnungen ohne Ergebnis werden beim Herunterladen geprüft. XML-Rechnungen an die Kanzlei
+  werden beim Hochladen geprüft und auch bei Ablehnung als Beleg gespeichert. **Der
+  Validator prüft Form und Regeln (EN 16931, XRechnung), nicht die steuerliche Richtigkeit.**
+  Validator und Konfiguration stehen unter der Apache-2.0-Lizenz und werden beim Bau mit
+  fester Prüfsumme geladen. Ohne Docker: `FEE_KOSIT_JAR` (Validator-JAR) und
+  `FEE_KOSIT_KONF` (Ordner mit `scenarios.xml`) setzen, Java 21 nötig.
 - **Portal-Link:** zeigt ohne Anmeldung den Abschnitt „## Sachverhalt" der Akte
   und offene Fristen (keine Notizen, Vorfristen oder ungeprüften Auto-Fristen).
   Gilt 30 Tage und kann gesperrt werden. Ältere Links ohne Ablauf sind ungültig.

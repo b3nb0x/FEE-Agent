@@ -41,7 +41,9 @@ export default async function status({ lesen }) {
       teil('FEE-Agent', [
         ['Programm', gut(`läuft, Version ${s.version}`)],
         ['Datenbank', s.datenbank ? gut('lesbar') : schlecht('nicht lesbar')],
-        ...s.speicher.map(o => ['Freier Speicher', `${gb(o.frei)} von ${gb(o.gesamt)} GB`])]),
+        ...s.speicher.map(o => ['Freier Speicher', `${gb(o.frei)} von ${gb(o.gesamt)} GB`]),
+        ['E-Rechnungs-Prüfung (KoSIT)', s.kosit ? gut(`verfügbar: ${s.kosit.validator}, ${s.kosit.konfiguration}`)
+          : 'nicht verfügbar, E-Rechnungen bleiben ungeprüft']]),
       teil('Sicherungen', [
         ['Automatische FEE-Sicherung', s.sicherung.aktiv ? gut('eingeschaltet') : 'ausgeschaltet'],
         ['Letzter automatischer Lauf', letzterLauf(s.sicherung.letzte)],

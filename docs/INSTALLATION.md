@@ -18,10 +18,14 @@ Nur Caddy ist im Netzwerk erreichbar. Wie alles zusammenhängt, steht in
   und amd64. Ältere Versionen kennen den Netzmodus `isolated` vielleicht nicht. Vermutlich bricht dann der
   Start ab. Docker Desktop, Docker ohne root (rootless), SELinux und ARM sind nicht getestet.
   Das Plugin für E-Rechnungen läuft nur auf amd64.
-- Speicherplatz: rund 1 GB, mit Paperless rund 6 GB, dazu deine Dokumente.
+- Speicherplatz: rund 1,3 GB, mit Paperless rund 6 GB, dazu deine Dokumente. Das Abbild von
+  FEE-Agent ist durch Java und den KoSIT-Validator für E-Rechnungen rund 300 MB größer
+  (im Test 1,22 statt 0,91 GB).
 - Arbeitsspeicher: im Test brauchte FEE-Agent im Ruhezustand rund 40 MB und Paperless rund
-  650 MB, bei einer kleinen Rechnung bis 940 MB. Große Scans brauchen deutlich mehr. Dazu kommt
-  bis zu 1 GB je Dienst für Zwischendateien (`FEE_TMP_GROESSE`).
+  650 MB, bei einer kleinen Rechnung bis 940 MB. Große Scans brauchen deutlich mehr. Jede
+  KoSIT-Prüfung einer E-Rechnung braucht rund 7 Sekunden und kurz rund 400 MB (Java, höchstens
+  eine Prüfung gleichzeitig). Dazu kommt bis zu 1 GB je Dienst für Zwischendateien
+  (`FEE_TMP_GROESSE`).
 - Eine feste IPv4-Adresse für das Gerät. **Im Router keine Ports freigeben.** Docker kann
   Firewall-Regeln wie ufw umgehen. Ist das Gerät in mehreren Netzen, `FEE_LAN_IP` setzen.
 

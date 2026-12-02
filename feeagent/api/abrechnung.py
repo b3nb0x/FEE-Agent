@@ -1,4 +1,5 @@
 """Zeiten, Rechnungen und RVG."""
+import hashlib
 import time
 from datetime import date
 from html import escape
@@ -7,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from .. import db
+from .. import db, kosit
 from .gemeinsam import (
     datum_ok,
     fall_ordner,
@@ -110,7 +111,23 @@ def rechnung_neu(slug: str, request: Request, neu: RechnungNeu | None = None):
     if not r:
         raise HTTPException(400, "Keine offenen (abgerechneten) Zeiten vorhanden")
     db.audit(nutzer(request), "rechnung-erstellen", slug, r["nummer"])
+    # Erst nach dem Speichern: Auch eine abgelehnte Rechnung ist erstellt und hat ihre Nummer
+    if empfaenger.get("email"):
+        r["kosit"] = _kosit(r, xrechnung.xml(r).encode())
     return r
+
+
+def _kosit(r: dict, xml: bytes) -> dict:
+    """Gespeichertes Ergebnis, wenn es genau zu dieser Datei gehört, sonst neu prüfen.
+
+    Nur das erste endgültige Ergebnis wird gespeichert, ein späteres steht nur in der Antwort.
+    """
+    if r["kosit"] and r["kosit"]["sha256"] == hashlib.sha256(xml).hexdigest():
+        return r["kosit"]
+    ergebnis = kosit.pruefen(xml)
+    if ergebnis["status"] in ("akzeptiert", "abgelehnt"):
+        db.rechnung_kosit(r["id"], ergebnis)
+    return ergebnis
 
 
 @router.get("/api/mandates/{slug}/rechnungen/{rid}")
@@ -201,7 +218,7 @@ def zahlung_api(slug: str, rid: int, request: Request, status: str = "bezahlt", 
 
 @router.get("/api/mandates/{slug}/rechnungen/{rid}/xrechnung")
 def xrechnung_api(slug: str, rid: int):
-    """Rechnung im Format XRechnung 3.0 (CII), noch nicht mit KoSIT geprüft."""
+    """Rechnung im Format XRechnung 3.0 (CII). Der Dateiname nennt das KoSIT-Ergebnis."""
     from .. import xrechnung
     r = db.rechnung(int(rid), slug)
     if not r:
@@ -211,6 +228,8 @@ def xrechnung_api(slug: str, rid: int):
     if not r["daten"]["empfaenger"].get("email"):
         raise HTTPException(409, "Für die E-Rechnung fehlte beim Erstellen die E-Mail "
                                  "des Empfängers")
-    return Response(xrechnung.xml(r), media_type="application/xml",
+    xml = xrechnung.xml(r).encode()
+    endung = {"akzeptiert": "", "abgelehnt": "-abgelehnt"}.get(_kosit(r, xml)["status"], "-ungeprueft")
+    return Response(xml, media_type="application/xml",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{r["nummer"]}-xrechnung-ungeprueft.xml"'})
+                             f'attachment; filename="{r["nummer"]}-xrechnung{endung}.xml"'})

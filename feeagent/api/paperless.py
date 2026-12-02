@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .. import agent, db, ocr, paperless
+from .. import agent, db, kosit, ocr, paperless
 from ..schutz import upload_lesen
 from .gemeinsam import fall_ordner, nutzer, originale, require_admin
 
@@ -105,20 +105,21 @@ _ablage = threading.Lock()  # gleichzeitige Dateien mit gleichem Namen nie über
 @router.get("/api/kanzleirechnungen")
 def rechnungen(request: Request):
     require_admin(request)
-    kopien = db.uebergaben("")
+    kopien, pruefungen = db.uebergaben(""), db.kanzleirechnung_pruefungen()
     docs = originale(agent.kanzlei_ordner())
-    fehlen = [{"name": n, "bytes": None, "datum": "", "paperless": paperless.anzeige(u)}
-              for n, u in kopien.items() if n not in docs]
+    fehlen = [{"name": n, "bytes": None, "datum": "", "paperless": paperless.anzeige(u),
+               "kosit": pruefungen.get(n)} for n, u in kopien.items() if n not in docs]
     return fehlen + [{"name": f.name, "bytes": f.stat().st_size,
                       "datum": date.fromtimestamp(f.stat().st_mtime).isoformat(),
-                      "paperless": paperless.anzeige(kopien.get(f.name))}
+                      "paperless": paperless.anzeige(kopien.get(f.name)),
+                      "kosit": pruefungen.get(f.name)}
                      for f in sorted(docs.values(), key=lambda f: f.stat().st_mtime,
                                      reverse=True)]
 
 
 @router.post("/api/kanzleirechnungen")
 def rechnung_hochladen(request: Request, file: UploadFile = File(...)):
-    """Nur speichern: kein Fall, keine KI, keine Fristen."""
+    """Nur speichern: kein Fall, keine KI, keine Fristen. XML wird mit KoSIT geprüft."""
     require_admin(request)
     name = Path(file.filename or "").name
     if not name.isprintable() or not 0 < len(name.encode()) <= 200:
@@ -132,7 +133,12 @@ def rechnung_hochladen(request: Request, file: UploadFile = File(...)):
         name = ocr._ablegen(ordner, name, daten).name
     db.audit(nutzer(request), "kanzleirechnung-upload", "", name)
     paperless.vormerken(name, agent.kanzlei_ordner())
-    return {"ok": True, "name": name}
+    ergebnis = None
+    # Auch eine abgelehnte Rechnung bleibt gespeichert: Sie ist ein Beleg
+    if Path(name).suffix.lower() == ".xml":
+        ergebnis = kosit.pruefen(daten)
+        db.kanzleirechnung_pruefung_setzen(name, ergebnis)
+    return {"ok": True, "name": name, "kosit": ergebnis}
 
 
 @router.get("/api/kanzleirechnungen/{name}")

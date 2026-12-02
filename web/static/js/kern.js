@@ -170,3 +170,16 @@ export async function bereich(bauen) {
   await neu();
   return el;
 }
+
+// KoSIT-Ergebnis einer E-Rechnung: kurz, Meldungen aufklappbar. Prüft Form und Regeln, nicht die Steuer.
+export function kosit(e) {
+  if (!e || e.status === 'ungeprueft') return h('span', { class: 'leise' }, 'E-Rechnung ungeprüft');
+  if (e.status === 'fehler') return h('span', { class: 'rot' }, `KoSIT-Prüfung fehlgeschlagen: ${e.grund}`);
+  const ok = e.status === 'akzeptiert';
+  const titel = ok ? `KoSIT geprüft (${e.validator}, ${e.konfiguration})` : 'E-Rechnung abgelehnt (KoSIT)';
+  const meldungen = [...e.fehler.map(m => `Fehler ${m.regel}: ${m.text}`),
+    ...e.warnungen.map(m => `Warnung ${m.regel}: ${m.text}`)];
+  if (!meldungen.length) return h('span', { class: ok ? 'gruen' : 'rot' }, titel);
+  return h('details', {}, h('summary', { class: ok ? 'gruen' : 'rot' }, `${titel}, ${meldungen.length} Meldungen`),
+    h('ul', {}, meldungen.map(m => h('li', {}, m))));
+}
