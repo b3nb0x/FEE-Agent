@@ -143,3 +143,45 @@ def test_gleicher_name_mehrfach_wird_nicht_geloescht(client):
     assert _loeschen(client, name).status_code == 409
     (agent.MANDATE_DIR / "tf").rename(agent.MANDATE_DIR / "_archiv" / "tf-1000000000")
     assert _loeschen(client, name).status_code == 409
+
+
+def _direkt(client, bestaetigung="tf", slug="tf"):
+    return client.post(f"/api/mandates/{slug}/loeschen", json={"bestaetigung": bestaetigung, "grund": "test"})
+
+
+def test_aktiven_fall_direkt_loeschen(client):
+    from feeagent import agent
+    _fall(client)
+    client.post("/api/mandates/tf/fristen", json={"datum": "2099-01-01", "text": "F"})
+    assert _direkt(client, "falsch").status_code == 400
+    assert agent.mandate_path("tf").exists()
+    r = _direkt(client)
+    assert r.status_code == 200, r.text
+    assert not agent.mandate_path("tf").exists()
+    assert client.get("/api/archiv").json() == []
+    assert client.get("/api/mandates").json() == []
+    assert _direkt(client).status_code == 404
+
+
+def test_direkt_loeschen_mit_rechnung_bleibt_aktiv(client):
+    from feeagent import agent
+    _fall(client)
+    stammdaten(client, "tf")
+    client.post("/api/mandates/tf/zeiten", json={"datum": "2026-11-19", "minuten": 5, "text": "t"})
+    client.post("/api/mandates/tf/zeiten/abrechnen")
+    assert client.post("/api/mandates/tf/rechnungen", json={"stundensatz": 100}).status_code == 200
+    r = _direkt(client)
+    assert r.status_code == 409 and "14b" in r.text
+    # Abgelehnt: nichts archiviert, Fall weiter aktiv
+    assert agent.mandate_path("tf").exists()
+    assert client.get("/api/archiv").json() == []
+
+
+def test_direkt_loeschen_nur_admin(client):
+    _fall(client)
+    from fastapi.testclient import TestClient
+    from feeagent import server
+    konto("anna")
+    anna = TestClient(server.app, client=("10.0.0.52", 5))
+    anna.post("/api/login", json={"username": "anna", "password": "test"})
+    assert _direkt(anna).status_code == 403

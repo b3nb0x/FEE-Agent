@@ -376,6 +376,36 @@ def archiv_loeschen(name: str, l: Loeschen, request: Request):
         sicherung.sperre.release()
 
 
+def _rechnungssperre(slug: str) -> None:
+    # § 14b UStG: acht Jahre ab Ende des Ausstellungsjahres
+    frei = max((int(r["datum"][:4]) + 9 for r in db.rechnungen(slug)), default=0)
+    if date.today().year < frei:
+        raise HTTPException(409, "Der Fall enthält Rechnungen und kann frühestens "
+                                 f"ab 01.01.{frei} gelöscht werden (§ 14b UStG)")
+
+
+@router.post("/api/mandates/{slug}/loeschen")
+def fall_loeschen(slug: str, l: Loeschen, request: Request):
+    """Aktiven Fall endgültig löschen: erst alle Sperren prüfen, dann archivieren und löschen.
+    So bleibt ein abgelehnter Versuch ohne Folgen (kein halb archivierter Fall)."""
+    require_admin(request)
+    fall_ordner(slug)
+    if l.bestaetigung != slug:
+        raise HTTPException(400, "Der eingegebene Kurzname stimmt nicht")
+    if not sicherung.sperre.acquire(blocking=False):
+        raise HTTPException(409, "Gerade wird eine Sicherung erstellt oder ein anderer Fall "
+                                 "gelöscht. Bitte danach erneut versuchen.")
+    try:
+        _rechnungssperre(slug)
+        if any(s == slug for s, _ in _archiv().values()):
+            raise HTTPException(409, "Im Archiv liegt ein Fall mit demselben Kurznamen. "
+                                     "Bitte zuerst diesen im Archiv löschen oder umbenennen.")
+        name = Path(delete_mandate(slug, request, trotzdem=True)["archiv"]).name
+        return _endgueltig_loeschen(name, l, request)
+    finally:
+        sicherung.sperre.release()
+
+
 def _endgueltig_loeschen(name: str, l: Loeschen, request: Request) -> dict:
     eintraege = _archiv()
     if name not in eintraege:
@@ -387,11 +417,7 @@ def _endgueltig_loeschen(name: str, l: Loeschen, request: Request) -> dict:
     if agent.mandate_path(slug).exists() or \
             sum(s == slug for s, _ in eintraege.values()) > 1:
         raise HTTPException(409, "Es gibt mehrere Fälle mit diesem Namen")
-    # § 14b UStG: acht Jahre ab Ende des Ausstellungsjahres
-    frei = max((int(r["datum"][:4]) + 9 for r in db.rechnungen(slug)), default=0)
-    if date.today().year < frei:
-        raise HTTPException(409, "Der Fall enthält Rechnungen und kann frühestens "
-                                 f"ab 01.01.{frei} gelöscht werden (§ 14b UStG)")
+    _rechnungssperre(slug)
     kennung = "geloescht-" + secrets.token_hex(4)
     ordner = agent.MANDATE_DIR / "_archiv"
     weg = ordner / f".{kennung}"

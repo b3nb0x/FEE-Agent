@@ -1,16 +1,17 @@
 // Archiv: wiederherstellen oder endgültig löschen (nur Admin)
 import { datum, dialog, entwuerfe, feld, h, knopf, leer, melde, menue, pfad, seitenkopf, senden, tabelle } from '../kern.js';
 
-async function loeschen(a, ctx) {
+// Auch aus der Fall-Liste: a = { slug, richtwert }, url = Löschadresse (Archiv oder aktiver Fall)
+export async function loeschDialog(a, url, zusatz = []) {
   let kennung;
-  const ok = await dialog('Fall endgültig löschen', [
+  const ok = await dialog('Fall endgültig löschen', [...zusatz,
     h('div', { class: 'warnung' }, h('strong', {}, 'Das lässt sich nicht rückgängig machen. '),
       'Gelöscht werden alle Dokumente, Fristen, Notizen, Kontakte, Termine, Zeiten und Analysen. '
       + 'Für übergebene Kopien in Paperless entsteht ein Löschauftrag. Er läuft im Hintergrund, und bis er erledigt '
       + 'ist, steht er in der Verwaltung. Kopien in Sicherungen, im beA-Posteingang, beim KI-Anbieter und aus der '
       + 'früheren Übergabe an Paperless bleiben bestehen.'),
     h('p', { class: 'leise' }, 'Handakten: 6 Jahre ab Ende des Jahres, in dem der Auftrag endete '
-      + `(§ 50 BRAO). Richtwert ab der Archivierung: ${datum(a.richtwert)}. Fälle mit Rechnungen sind `
+      + `(§ 50 BRAO). Richtwert (gerechnet ab Archivierung bzw. ab heute): ${datum(a.richtwert)}. Fälle mit Rechnungen sind `
       + '8 Jahre ab Ende des Rechnungsjahres gesperrt. Weitere Pflichten selbst prüfen.'),
     feld('Grund', 'grund', { required: true, optionen: [['', 'Bitte wählen'],
       ['test', 'Test- oder Fehlanlage (kein echtes Mandat)'],
@@ -18,11 +19,15 @@ async function loeschen(a, ctx) {
     feld(`Zur Bestätigung den Kurznamen „${a.slug}" eintippen`, 'bestaetigung',
       { required: true, autocomplete: 'off' }),
   ], { ok: 'Endgültig löschen', klasse: 'gefahr',
-    pruefe: async d => { ({ kennung } = await senden(pfad('archiv', a.name), d, 'DELETE')); } });
-  if (!ok) return;
+    pruefe: async d => { ({ kennung } = await senden(url, d, url.startsWith('/api/archiv') ? 'DELETE' : 'POST')); } });
+  if (!ok) return false;
   entwuerfe.delete(a.slug);
   melde(`Fall gelöscht. Kennung im Protokoll: ${kennung}`);
-  ctx.neu();
+  return true;
+}
+
+async function loeschen(a, ctx) {
+  if (await loeschDialog(a, pfad('archiv', a.name))) ctx.neu();
 }
 
 // Ohne Wiederherstellen, sonst begänne der Richtwert nach § 50 BRAO neu

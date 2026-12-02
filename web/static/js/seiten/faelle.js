@@ -1,4 +1,5 @@
 // Fallübersicht, nach Rechtsgebiet gruppiert
+import { loeschDialog } from './archiv.js';
 import { datum, dialog, feld, frage, h, istAdmin, knopf, leer, melde, menue, pfad, RECHTSGEBIETE, rest,
   seitenkopf, senden, STATUS, statusMarke } from '../kern.js';
 
@@ -52,7 +53,13 @@ const zeile = (m, ctx) => h('li', { class: 'fallkarte' },
     h('span', { class: 'leise' }, h('span', { 'aria-hidden': 'true' }, '📄 '),
       `${m.dokumente} ${m.dokumente === 1 ? 'Datei' : 'Dateien'} · ${m.fristen_offen} offene ${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}`)),
   istAdmin() && menue(`Weitere Aktionen für „${m.anzeigename}"`,
-    knopf('Ins Archiv verschieben …', () => archivieren(m, ctx))));
+    knopf('Ins Archiv verschieben …', () => archivieren(m, ctx)),
+    knopf('Endgültig löschen …', async () => {
+      const zusatz = m.fristen_offen ? [h('p', { class: 'rot' }, `⚠️ Der Fall hat ${m.fristen_offen} offene `
+        + `${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}. Sie werden mitgelöscht.`)] : [];
+      if (await loeschDialog({ slug: m.slug, richtwert: `${new Date().getFullYear() + 7}-01-01` },
+        pfad('mandates', m.slug, 'loeschen'), zusatz)) ctx.neu();
+    }, 'gefahr')));
 
 export default async function faelle(ctx) {
   const alle = await ctx.lesen('/api/mandates');
