@@ -51,7 +51,7 @@ def portal(token: str):
                         re.M | re.S)
     sachverhalt = treffer[1].strip()[:1500] if treffer else ""
     fr_rows = "".join(
-        f"<tr class='{'ueber' if f['ueberfaellig'] else ''}'><td>{f['datum']}</td>"
+        f"<tr class='{'ueber' if f['ueberfaellig'] else ''}'><td>{date.fromisoformat(f['datum']):%d.%m.%Y}</td>"
         f"<td>{'⚠️ ' if f['ueberfaellig'] else ''}{escape(f['text'])}</td></tr>"
         for f in offen) or "<tr><td colspan=2>Keine offenen Fristen</td></tr>"
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">

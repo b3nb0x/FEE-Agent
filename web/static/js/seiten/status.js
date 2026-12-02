@@ -31,6 +31,11 @@ function gesamt(jetzt, g) {
   return zeilen;
 }
 
+// Offene Einrichtungsschritte; verschwinden, sobald erledigt
+const offen = liste => liste.length > 0 && h('section', { class: 'karte warnung' }, h('h2', {}, 'Was fehlt noch?'),
+  h('ul', {}, liste.map(o => h('li', {}, o.text, ' ', o.wo.startsWith('#/')
+    ? h('a', { href: o.wo }, o.wo === '#/verwaltung' ? 'Zur Verwaltung' : 'Zur Seite') : h('span', { class: 'leise' }, `Anleitung: ${o.wo}`)))));
+
 export default async function status({ lesen }) {
   return h('div', {}, h('h1', {}, 'Status'), await bereich(async neu => {
     const s = await lesen('/api/status');
@@ -38,6 +43,7 @@ export default async function status({ lesen }) {
     const teil = (titel, zeilen) => karte(titel, tabelle(['Bereich', 'Stand'], zeilen));
     return h('div', {},
       h('p', { role: 'status' }, `Stand: ${zeit(s.zeit)} `, knopf('Aktualisieren', neu)),
+      offen(s.offen),
       teil('FEE-Agent', [
         ['Programm', gut(`läuft, Version ${s.version}`)],
         ['Datenbank', s.datenbank ? gut('lesbar') : schlecht('nicht lesbar')],

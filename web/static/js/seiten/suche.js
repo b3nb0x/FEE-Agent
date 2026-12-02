@@ -1,11 +1,11 @@
-import { h, karte, meldeFehler, tabelle } from '../kern.js';
+import { datenImText, h, karte, meldeFehler, tabelle } from '../kern.js';
 
 const ZIEL = { Frist: 'fristen', Termin: 'fristen', Notiz: 'uebersicht', Kontakt: 'uebersicht',
   Aktenzeichen: 'uebersicht', 'MANDAT.md': 'uebersicht' };
 
 const zeigen = (treffer, leer) => tabelle(['Fall', 'Fundort', 'Text'], treffer.map(t => [
   h('a', { href: `#/fall/${encodeURIComponent(t.mandate)}/${ZIEL[t.datei] || 'dokumente'}` }, t.mandate),
-  t.datei, t.kontext]), leer);
+  t.datei, datenImText(t.kontext)]), leer);
 
 export default async function suche(ctx) {
   const q = ctx.teile[0] || '';

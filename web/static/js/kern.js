@@ -37,7 +37,7 @@ async function anfrage(url, opt = {}) {
   if (!r.ok) {
     const grund = j?.fehler || j?.detail;
     const fehler = new Error(typeof grund === 'string' ? grund
-      : r.status === 422 ? 'Bitte die Eingaben prüfen.' : `Serverfehler (${r.status})`);
+      : r.status === 422 ? 'Bitte die Eingaben prüfen.' : `Das hat nicht geklappt (Fehler ${r.status}). Bitte erneut versuchen.`);
     fehler.status = r.status;
     throw fehler;
   }
@@ -64,14 +64,18 @@ export function melde(text, fehler = false) {
 }
 
 export function meldeFehler(e) {
-  if (e.name !== 'AbortError') melde(e.message || 'Unbekannter Fehler', true);
+  if (e.name !== 'AbortError') melde(e.message || 'Das hat nicht geklappt. Bitte erneut versuchen.', true);
 }
 
 // Knopf mit Doppelklick-Schutz und Fehlermeldung
 export function knopf(text, aktion, klasse = '') {
   const b = h('button', { type: 'button', class: klasse, onclick: async () => {
     b.disabled = true;
-    try { await aktion(); } catch (e) { meldeFehler(e); } finally { b.disabled = false; }
+    try { await aktion(); } catch (e) { meldeFehler(e); } finally {
+      b.disabled = false;
+      // Gesperrt konnte er den Fokus vom Dialog nicht zurückbekommen
+      if (document.activeElement === document.body && b.isConnected) b.focus();
+    }
   } }, text);
   return b;
 }
@@ -113,7 +117,7 @@ export function dialog(titel, inhalt, { ok = 'Speichern', klasse = 'haupt', prue
       d.close();
     }, h('h2', { id: 'dialog-titel' }, titel), inhalt,
     h('div', { class: 'knoepfe' }, h('button', { type: 'submit', class: klasse }, ok),
-      h('button', { type: 'button', onclick: () => d.close() }, 'Abbrechen')));
+      h('button', { type: 'button', autofocus: klasse === 'gefahr', onclick: () => d.close() }, 'Abbrechen')));
     const d = h('dialog', { 'aria-labelledby': 'dialog-titel',
       onclose: () => { d.remove(); fertig(ergebnis); } }, form);
     document.body.append(d);
@@ -136,9 +140,11 @@ export function heute() {  // Ortszeit; toISOString() liefert nachts das falsche
 }
 export const datum = d => /^\d{4}-\d{2}-\d{2}/.test(d || '')
   ? d.slice(0, 10).split('-').reverse().join('.') + d.slice(10) : d || '–';
+// Daten in gespeicherten Texten (Protokoll, Suche) deutsch anzeigen
+export const datenImText = t => t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3.$2.$1');
 export function rest(d) {
   const n = Math.round((Date.parse(d) - Date.parse(heute())) / 86400000);
-  return n < 0 ? `${-n} T. überfällig` : n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`;
+  return n < 0 ? `${-n} ${n === -1 ? 'Tag' : 'Tage'} überfällig` : n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`;
 }
 export const euro = x => Number(x).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 

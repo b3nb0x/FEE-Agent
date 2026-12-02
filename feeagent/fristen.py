@@ -268,7 +268,8 @@ def ki_pruefen(antwort: str, text: str, stand: date) -> tuple:
     except (ValueError, TypeError, KeyError):
         liste = None
     if not isinstance(liste, list):
-        raise ValueError("Die Antwort des Modells war kein gültiges JSON mit „fristen“.")
+        raise ValueError("Die KI hat nicht im erwarteten Format geantwortet (kein gültiges JSON). "
+                         "Bitte erneut versuchen oder ein anderes Modell wählen.")
     basis = _quelle_datum(text[:2000], stand)
     gut, verworfen = [], []
     for f in liste[:KI_HOECHSTENS]:

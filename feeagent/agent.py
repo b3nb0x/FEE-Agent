@@ -6,6 +6,7 @@ Orchestriert Subagenten (Analyse → Planung → Recherche → Prüfung → Dars
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -99,6 +100,17 @@ def llm_chat(endpoint: str, model: str, system: str, user: str,
     return content
 
 
+def ki_grund(e: Exception) -> str:
+    """Fehler beim KI-Aufruf in Worten für die Kanzlei, ohne Python-Meldung."""
+    if "timed out" in str(e) or isinstance(e, TimeoutError):
+        return "Zeitgrenze überschritten"
+    if isinstance(e, urllib.error.HTTPError):
+        return f"das Modell meldet Fehler {e.code}, bitte Modellname und Zugang prüfen"
+    if isinstance(e, (urllib.error.URLError, ConnectionError)):
+        return "Modell nicht erreichbar, bitte auf der Statusseite „Lokale KI“ prüfen"
+    return str(e)
+
+
 def lokale_ki() -> dict | None:
     """Lokale KI im selben Gerät (Docker-Profil ki-lokal). None = nicht eingerichtet."""
     url = os.environ.get("FEE_KI_LOKAL_URL", "")
@@ -171,7 +183,7 @@ def run_workflow(question: str, mandate_ctx: str, settings: dict,
         except Exception as e:  # noqa: BLE001
             # Nie auf einer Fehlermeldung als "Ergebnis" weiterarbeiten
             return {"phases": phases, "final": "",
-                    "fehler": f"Subagent '{name}' fehlgeschlagen: {e}"}
+                    "fehler": f"Schritt „{name}“ fehlgeschlagen: {ki_grund(e)}"}
         phases.append({"name": name, "output": out})
         if fortschritt and fortschritt(phases) is False:
             return {"phases": phases, "final": "", "abgebrochen": True}

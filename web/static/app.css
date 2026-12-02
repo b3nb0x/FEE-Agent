@@ -32,7 +32,7 @@ h2 { font-size:18px; margin:0 0 12px; }
 .rechts { margin-left:auto; }
 label { display:block; color:var(--leise); font-size:14px; }
 label.haken { display:flex; gap:8px; align-items:center; flex:0 0 auto; }
-label.haken input { width:auto; }
+input[type=checkbox], input[type=radio], label.haken input { width:20px; height:20px; margin:0; flex:none; }
 input, select, textarea { width:100%; margin-top:4px; padding:9px; font:inherit; color:var(--text);
          background:var(--bg); border:1px solid var(--rand); border-radius:8px; }
 textarea { min-height:120px; resize:vertical; margin-bottom:10px; }
@@ -44,8 +44,9 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .knoepfe { display:flex; flex-wrap:wrap; gap:6px; }
 
 table { width:100%; border-collapse:collapse; }
+/* break-word statt anywhere: Spalten werden nicht schmaler als ein Wort (sonst „864,1|8 €“) */
 th, td { padding:9px 8px; text-align:left; vertical-align:top; border-bottom:1px solid var(--rand);
-         overflow-wrap:anywhere; }
+         overflow-wrap:break-word; }
 th { color:var(--leise); font-size:13px; }
 .zahl { text-align:right; white-space:nowrap; }
 .leise { color:var(--leise); font-size:14px; }

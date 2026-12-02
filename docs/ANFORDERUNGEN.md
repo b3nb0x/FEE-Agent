@@ -108,9 +108,9 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 ## Bedienung
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
-| B1 | Jede Seite hat eine eigene Adresse; Zurück-Taste und Neuladen funktionieren | Browser |
-| B2 | Verständliche Meldungen, Rückfragen vor riskanten Aktionen, deutsche Daten, Resttage | Browser |
-| B3 | Bedienbar per Tastatur und auf dem Handy | Browser |
+| B1 | Jede Seite hat eine eigene Adresse; Zurück-Taste und Neuladen funktionieren | Browser 02.12.2026, Desktop (1366×768) + Handy (390×844) + Tastatur: alle Seiten und Fallbereiche, Zurück/Vor, Neuladen auf Unterseiten |
+| B2 | Verständliche Meldungen, Rückfragen vor riskanten Aktionen, deutsche Daten, Resttage | Browser 02.12.2026, Desktop (1366×768) + Handy (390×844) + Tastatur. Behoben: technische KI-Fehlermeldungen, ISO-Daten in Portal, Suche, Protokoll und KI-Bericht, Knöpfe für unzulässige Zahlungs-/Storno-Schritte. Offen: Datumsfelder zeigen das Format der Browsersprache; die Vorfrist-Texte „(7 T. vor)“ sind gespeichert und bleiben so |
+| B3 | Bedienbar per Tastatur und auf dem Handy | Browser 02.12.2026, Desktop (1366×768) + Handy (390×844) + Tastatur: kein seitliches Scrollen, alle Felder beschriftet, Fokus sichtbar, Rückfragen starten auf „Abbrechen“ und geben den Fokus zurück. Offen: Der Kopf mit Menü belegt auf dem Handy etwa ein Drittel der Höhe; die Druckansicht öffnet sofort den Druckdialog (im Testbrowser nicht prüfbar) |
 
 ## Muss die Kanzlei klären
 § 203 StGB, § 43e BRAO und Datenschutz bei Cloud-KI; Umsatzsteuer und E-Rechnung;

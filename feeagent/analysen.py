@@ -108,8 +108,8 @@ def _fristen_lauf(aid: int, ordner: Path, volltext: Path, ziel: dict) -> None:
                 antwort = agent.llm_chat(ziel["endpoint"], ziel["model"], system, frage,
                                          ziel.get("api_key", ""), timeout=zeit)
             except (TimeoutError, URLError) as e:
-                grund = "Zeitgrenze überschritten" if "timed out" in str(e) else str(e)
-                db.analyse_setzen(aid, status="fehler", fehler=f"KI nicht erreichbar: {grund}")
+                db.analyse_setzen(aid, status="fehler",
+                                  fehler=f"KI nicht erreichbar: {agent.ki_grund(e)}")
                 return
             gut, verworfen = fee_fristen.ki_pruefen(antwort, text, stand)
             with fall_sperre:
@@ -128,7 +128,7 @@ def _fristen_lauf(aid: int, ordner: Path, volltext: Path, ziel: dict) -> None:
 def _bericht(gut: list, neu: int, verworfen: list, gekuerzt: bool) -> str:
     zeilen = [f"{len(gut)} Vorschläge geprüft, {neu} neu unter Fristen eingetragen "
               "(„KI, ungeprüft“; nicht im Portal, erst nach eigener Prüfung verwenden)."]
-    zeilen += [f"- {f['datum']}: {f['text']}" for f in gut]
+    zeilen += [f"- {date.fromisoformat(f['datum']):%d.%m.%Y}: {f['text']}" for f in gut]
     if verworfen:
         zeilen += ["", "Verworfen:"] + [f"- {v}" for v in verworfen]
     if gekuerzt:

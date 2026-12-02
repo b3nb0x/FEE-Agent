@@ -45,7 +45,7 @@ const zeile = (m, ctx) => [
   [h('a', { href: '#/fall/' + encodeURIComponent(m.slug) }, h('strong', {}, m.anzeigename)),
     h('div', { class: 'leise' }, m.slug + (m.aktenzeichen ? ` · Az. ${m.aktenzeichen}` : ''))],
   h('span', { class: 'marke' }, Object.fromEntries(STATUS)[m.status] || m.status),
-  h('span', { class: 'leise' }, `${m.dokumente} Dokumente · ${m.fristen_offen} offene Fristen`),
+  h('span', { class: 'leise' }, `${m.dokumente} ${m.dokumente === 1 ? 'Dokument' : 'Dokumente'} · ${m.fristen_offen} offene ${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}`),
   m.naechste_frist ? h('span', { class: rest(m.naechste_frist).includes('überfällig') && 'rot' },
     `${datum(m.naechste_frist)} (${rest(m.naechste_frist)})`) : h('span', { class: 'leise' }, 'Keine Frist'),
   istAdmin() ? knopf('Archivieren', () => archivieren(m, ctx)) : '',

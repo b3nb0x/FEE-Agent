@@ -4,6 +4,7 @@ import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte,
 
 const stunden = min => `${(min / 60).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std.`;
 const ZAHLUNG = { offen: 'Offen', bezahlt: 'Bezahlt', mahnung: 'Mahnung' };
+const ALS = { offen: 'Wieder offen', bezahlt: 'Als bezahlt markieren', mahnung: 'Mahnung vermerken' };
 // Nur eine akzeptierte Datei gilt als geprüft. Der Server nennt das Ergebnis im Dateinamen.
 const WARNUNG = {
   abgelehnt: ['Abgelehnte XRechnung', 'Der KoSIT-Validator hat diese Datei abgelehnt. Nicht versenden, '
@@ -123,7 +124,7 @@ function rechnungen({ url, lesen }, setzeNeu) {
   return bereich(async neu => {
     setzeNeu(neu);
     const alle = await lesen(url('rechnungen'));
-    const zahlung = (r, status) => knopf(ZAHLUNG[status], async () => {
+    const zahlung = (r, status) => knopf(ALS[status], async () => {
       await senden(url('rechnungen', r.id, 'zahlung') + '?status=' + status);
       await neu();
     });
@@ -157,9 +158,11 @@ function rechnungen({ url, lesen }, setzeNeu) {
             h('a', { href: ziel, download: name }).click();
             setTimeout(() => URL.revokeObjectURL(ziel), 10000);
           }),
-          istAdmin() && r.art !== 'storno' && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
+          // Storniert: erledigt; angerechnet: lehnt der Server ab (erst die Schlussrechnung stornieren)
+          istAdmin() && r.art !== 'storno' && !r.storniert_durch && !r.angerechnet_in
+            && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
             .map(s => zahlung(r, s)),
-          istAdmin() && r.art !== 'storno' && !r.storniert_durch && storno(r))]),
+          istAdmin() && r.art !== 'storno' && !r.storniert_durch && !r.angerechnet_in && storno(r))]),
       'Noch keine Rechnungen.'));
   });
 }
