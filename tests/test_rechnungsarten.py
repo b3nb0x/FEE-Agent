@@ -328,3 +328,17 @@ def test_kosit_alle_rechnungsarten(client, monkeypatch, steuer):
         assert k["status"] == "akzeptiert" and not k["fehler"], (name, k)
         # 386 ist erlaubt, XRechnung empfiehlt aber andere Codes (BR-DE-17, nur Warnung)
         assert [w["regel"] for w in k["warnungen"]] == (["BR-DE-17"] if r is v else []), (name, k)
+
+
+def test_json_zahl_mit_drei_nachkommastellen_bleibt_klein(client):
+    _fall(client, zeit=False)
+    r = _neu(client, zeiten=False, positionen=[{"art": "auslage", "text": "Kopien", "betrag": 1.234}])
+    assert r["daten"]["netto"] == 1.23  # nicht 1234 (Tausenderpunkt nur in Texteingaben)
+
+
+def test_angerechneter_vorschuss_bleibt_bezahlt(client):
+    _fall(client)
+    v = _vorschuss(client, "200")
+    _neu(client, stundensatz=200, positionen=[GEBUEHR], vorschuesse=[v["id"]])
+    a = client.post(f"{URL}/{v['id']}/zahlung?status=offen")
+    assert a.status_code == 409 and "stornieren" in a.json()["detail"]

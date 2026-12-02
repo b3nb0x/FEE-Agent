@@ -63,7 +63,7 @@ function posten(art) {
     rvg: [feld('VV-Nr.', 'vv', { required: true, pattern: '[0-9]{4}', placeholder: '3100', size: 5 }),
       feld('Gebühr', 'text', { required: true, maxlength: 300, placeholder: 'Verfahrensgebühr' }),
       feld('Satz', 'satz', { inputmode: 'decimal', required: true, placeholder: '1,3', size: 4 }),
-      feld('Gegenstandswert in €', 'wert', { type: 'number', min: 0.01, step: 0.01, required: true })],
+      feld('Gegenstandswert in €', 'wert', { inputmode: 'decimal', required: true, placeholder: 'z. B. 5.000' })],
   }[art];
   const zeile = h('div', { class: 'zeile posten', 'data-art': art }, felder,
     knopf('Entfernen', () => zeile.remove()));

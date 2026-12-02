@@ -115,7 +115,8 @@ class RechnungNeu(BaseModel):
 def _zahl(wert, was: str, hoechstens: float) -> Decimal:
     """Zahl aus Eingabe ("1.234,50", "1234.5", 12): über 0 und höchstens `hoechstens`."""
     t = str(wert).strip()
-    if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", t):  # deutsche Tausenderpunkte
+    # Tausenderpunkte nur in Texteingaben: JSON-Zahl 1.234 bleibt 1,234
+    if isinstance(wert, str) and re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?", t):
         t = t.replace(".", "")
     try:
         z = Decimal(t.replace(",", "."))
@@ -332,8 +333,12 @@ def zahlung_api(slug: str, rid: int, request: Request, status: str = "bezahlt", 
     if status not in ("offen", "bezahlt", "mahnung") or \
             (gezahlt_am and not datum_ok(gezahlt_am)):
         raise HTTPException(400, "Status (offen|bezahlt|mahnung) oder Datum ungültig")
-    if not db.rechnung(rid, slug):
+    r = db.rechnung(rid, slug)
+    if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
+    if r["angerechnet_in"] and status != "bezahlt":
+        raise HTTPException(409, f"Vorschuss ist in {r['angerechnet_in']} angerechnet: "
+                                 "erst diese Rechnung stornieren")
     db.rechnung_zahlstatus(rid, slug, status, (gezahlt_am or time.strftime("%Y-%m-%d"))
                            if status == "bezahlt" else "")
     db.audit(nutzer(request), f"zahlung-{status}", slug, f"R{rid}")
