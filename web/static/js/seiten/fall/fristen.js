@@ -3,7 +3,8 @@ import { bereich, datum, dialog, feld, formular, frage, h, karte, knopf, melde, 
 
 // § 193 BGB: nur Hinweis, das gespeicherte (frühere) Datum bleibt
 export const hinweis193 = f => f.hinweis_193 && !f.erledigt
-  && h('div', { class: 'warnung' }, '§ 193 BGB: ', f.hinweis_193.text);
+  && h('div', { class: 'warnung' }, h('abbr', { title: 'Fällt das Fristende auf einen Samstag, Sonntag oder '
+    + 'Feiertag, endet die Frist erst am nächsten Werktag.' }, '§ 193 BGB'), ': ', f.hinweis_193.text);
 
 // Bundesland für Feiertage und was FEE-Agent nicht rechnen kann
 export async function ortHinweis(lesen) {

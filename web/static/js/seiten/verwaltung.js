@@ -1,5 +1,5 @@
 // Einstellungen, Nutzer, Sicherung und Protokoll (nur Admin)
-import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, senden,
+import { bereich, datum, dialog, entwuerfe, feld, formular, frage, h, karte, knopf, melde, menue, seitenkopf, senden,
   tabelle, zustand } from '../kern.js';
 import { protokolltabelle } from './fall/protokoll.js';
 import paperless from './paperless.js';
@@ -184,12 +184,12 @@ const zeigeStartpasswort = (name, startpasswort) => dialog(`Startpasswort für �
   feld('Startpasswort', 'startpasswort', { value: startpasswort, readonly: true, autocomplete: 'off',
     spellcheck: 'false', autofocus: true, onfocus: e => e.target.select() })], { ok: 'Schließen' });
 
-const nutzer = ({ lesen }) => bereich(async neu => karte('Nutzer',
+const nutzer = ({ lesen }) => bereich(async neu => h('section', { class: 'karte offen' }, h('h2', {}, 'Nutzer'),
   h('p', { class: 'leise' }, 'Änderungen gelten sofort. Neue Konten und zurückgesetzte Passwörter '
     + 'bekommen ein Startpasswort. Dein eigenes Passwort änderst du oben unter „Passwort ändern“.'),
   tabelle(['Konto', 'Rolle', 'Passwort', ''], Object.entries(await lesen('/api/users')).map(([name, { role, passwort }]) => [
     h('strong', {}, name), role, h('span', { class: passwort === 'fehlt' && 'rot' }, PASSWORT[passwort]),
-    h('div', { class: 'knoepfe' },
+    menue(`Aktionen für das Konto „${name}"`,
       knopf(role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen', async () => {
         const rolle = role === 'admin' ? 'nutzer' : 'admin';
         if (!await frage('Rolle ändern', `„${name}" wird ${rolle}.`, 'Ändern')) return;
@@ -259,7 +259,8 @@ export default async function verwaltung(ctx) {
   let datenschutzNeu = async () => {};
   const teile = await Promise.all([modell(ctx), kanzlei(ctx, () => datenschutzNeu()),
     datenschutz(ctx, neu => { datenschutzNeu = neu; }), unterschrifttexte(ctx), nutzer(ctx)]);
-  return h('div', {}, h('h1', {}, 'Verwaltung'), teile, await paperless(ctx),
+  return h('div', {}, seitenkopf('Verwaltung', 'Einstellungen für die ganze Kanzlei: KI, Kanzleidaten, Nutzerkonten, '
+    + 'Paperless (das Dokumentenarchiv) und Sicherungen. Nur Admins sehen diese Seite.'), teile, await paperless(ctx),
     await autosicherung(ctx), sicherung(ctx),
     await system(ctx),
     h('details', { class: 'karte' }, h('summary', {}, 'Protokoll (die letzten 100 Einträge)'),

@@ -1,5 +1,5 @@
 // Wiedervorlage und Termine über alle Fälle
-import { bereich, datum, frage, h, karte, knopf, pfad, rest, senden, tabelle } from '../kern.js';
+import { bereich, datum, frage, h, karte, knopf, leer, pfad, rest, seitenkopf, senden, tabelle } from '../kern.js';
 import { fristBearbeiten, hinweis193, ortHinweis, termine } from './fall/fristen.js';
 
 export default async function fristen(ctx) {
@@ -21,10 +21,10 @@ export default async function fristen(ctx) {
               'Erledigt', 'haupt')) return;
             await senden(pfad('mandates', f.mandate, 'fristen', f.id, 'erledigt'));
             await neu();
-          }))]), 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.'));
+          }))]), leer('✅', 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.')));
   });
-  return h('div', {}, h('h1', {}, 'Fristen und Termine'),
-    h('p', { class: 'leise' }, 'Automatisch erkannte Fristen können falsch oder unvollständig sein.'),
+  return h('div', {}, seitenkopf('Fristen und Termine', 'Alle offenen Fristen und Termine aus allen Fällen, die '
+    + 'nächste zuerst. Automatisch erkannte Fristen können falsch oder unvollständig sein.'),
     await ortHinweis(ctx.lesen), liste, await termine({ ...ctx, slug: '' }),
     karte('Kalender', h('p', { class: 'leise' }, 'Die Datei enthält Fallnamen, Termintitel und Hinweise nach § 193 BGB, aber keine Fristtexte. '
       + 'Sie ist eine Momentaufnahme. Nicht ungeprüft in einen Cloud-Kalender importieren.'),

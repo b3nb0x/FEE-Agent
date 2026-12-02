@@ -60,7 +60,7 @@ def test_zeiten_und_protokoll_nur_admin(client, anna):
 
 def test_oberflaeche_blendet_admin_aktionen_aus():
     fall = (JS / "seiten/fall.js").read_text(encoding="utf-8")
-    assert "protokoll: ['Protokoll', protokoll, true]" in fall
+    assert "protokoll: ['Protokoll', protokoll, true," in fall
     assert "!nurAdmin || istAdmin()" in fall
     # Auch die Adresse und die Reiter nutzen nur die gefilterte Liste
     assert "bereiche.some(([k]) => k === ctx.teile[1])" in fall and "bereiche.map(" in fall

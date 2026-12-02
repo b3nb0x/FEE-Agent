@@ -1,6 +1,6 @@
 // Fallübersicht, nach Rechtsgebiet gruppiert
-import { datum, dialog, feld, frage, h, istAdmin, knopf, melde, pfad, RECHTSGEBIETE, rest,
-  senden, STATUS, tabelle } from '../kern.js';
+import { datum, dialog, feld, frage, h, istAdmin, knopf, leer, melde, menue, pfad, RECHTSGEBIETE, rest,
+  seitenkopf, senden, STATUS, statusMarke } from '../kern.js';
 
 const filter = { text: '', status: '' };  // bleibt beim Zurückkehren erhalten
 const zu = new Set();                     // eingeklappte Gruppen
@@ -11,7 +11,7 @@ export const gebietsliste = () =>
 export const kurzname = name => name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe')
   .replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 
-async function anlegen() {
+export async function anlegen() {
   let slug;
   const ok = await dialog('Neuer Fall', [
     feld('Name, z. B. Mustermann ./. Vermieter', 'anzeigename', { required: true, maxlength: 100,
@@ -41,15 +41,18 @@ async function archivieren(m, ctx) {
   ctx.neu();
 }
 
-const zeile = (m, ctx) => [
-  [h('a', { href: '#/fall/' + encodeURIComponent(m.slug) }, h('strong', {}, m.anzeigename)),
-    h('div', { class: 'leise' }, m.slug + (m.aktenzeichen ? ` · Az. ${m.aktenzeichen}` : ''))],
-  h('span', { class: 'marke' }, Object.fromEntries(STATUS)[m.status] || m.status),
-  h('span', { class: 'leise' }, `${m.dokumente} ${m.dokumente === 1 ? 'Dokument' : 'Dokumente'} · ${m.fristen_offen} offene ${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}`),
-  m.naechste_frist ? h('span', { class: rest(m.naechste_frist).includes('überfällig') && 'rot' },
-    `${datum(m.naechste_frist)} (${rest(m.naechste_frist)})`) : h('span', { class: 'leise' }, 'Keine Frist'),
-  istAdmin() ? knopf('Archivieren', () => archivieren(m, ctx)) : '',
-];
+const zeile = (m, ctx) => h('li', { class: 'fallkarte' },
+  h('div', { class: 'fall-name' }, h('a', { href: '#/fall/' + encodeURIComponent(m.slug) }, m.anzeigename),
+    statusMarke(m.status)),
+  h('div', { class: 'leise' }, [m.aktenzeichen && `Az. ${m.aktenzeichen}`, `Kurzname ${m.slug}`].filter(Boolean).join(' · ')),
+  h('div', { class: 'fall-fakten' },
+    m.naechste_frist ? h('span', { class: rest(m.naechste_frist).includes('überfällig') ? 'rot' : '' },
+      h('span', { 'aria-hidden': 'true' }, '⏰ '), `Nächste Frist ${datum(m.naechste_frist)} (${rest(m.naechste_frist)})`)
+      : h('span', { class: 'leise' }, h('span', { 'aria-hidden': 'true' }, '⏰ '), 'Keine offene Frist'),
+    h('span', { class: 'leise' }, h('span', { 'aria-hidden': 'true' }, '📄 '),
+      `${m.dokumente} ${m.dokumente === 1 ? 'Datei' : 'Dateien'} · ${m.fristen_offen} offene ${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}`)),
+  istAdmin() && menue(`Weitere Aktionen für „${m.anzeigename}"`,
+    knopf('Ins Archiv verschieben …', () => archivieren(m, ctx))));
 
 export default async function faelle(ctx) {
   const alle = await ctx.lesen('/api/mandates');
@@ -65,18 +68,18 @@ export default async function faelle(ctx) {
         && [m.slug, m.anzeigename, m.aktenzeichen, m.rechtsgebiet].join(' ').toLowerCase().includes(q);
     }
     const namen = [...gruppen.keys()].sort((a, b) => !a - !b || a.localeCompare(b, 'de'));
-    liste.replaceChildren(...namen.map(g => h('details', { class: 'karte', open: !zu.has(g),
+    liste.replaceChildren(...namen.map(g => h('details', { class: 'karte offen', open: !zu.has(g),
       ontoggle: e => (e.target.open ? zu.delete(g) : zu.add(g)) },
     h('summary', {}, `${g || 'Ohne Rechtsgebiet'} (${gruppen.get(g).length})`),
-    tabelle(['Fall', 'Status', 'Inhalt', 'Nächste Frist', ''],
-      gruppen.get(g).map(m => zeile(m, ctx)), ''))));
-    if (!namen.length) liste.replaceChildren(h('p', { class: 'karte leise' },
-      alle.length ? 'Kein Fall passt zum Filter.' : 'Noch keine Fälle. Lege oben den ersten an.'));
+    h('ul', { class: 'fallliste' }, gruppen.get(g).map(m => zeile(m, ctx))))));
+    if (!namen.length) liste.replaceChildren(h('div', { class: 'karte' }, alle.length
+      ? leer('🔎', 'Kein Fall passt zum Filter. Ändern Sie den Suchbegriff oder wählen Sie Status „Alle“.')
+      : leer('📁', 'Noch keine Fälle. Klicken Sie oben auf „Neuer Fall“, um den ersten anzulegen.')));
   };
   zeige();
   return h('div', {},
-    h('div', { class: 'zeile' }, h('h1', {}, 'Fälle'),
-      h('div', { class: 'rechts' }, knopf('Neuer Fall', anlegen, 'haupt'))),
+    seitenkopf('Fälle', 'Alle laufenden Mandate, sortiert nach Rechtsgebiet. Klicken Sie auf einen Fall, um seine '
+      + 'Dateien, Fristen und Abrechnung zu sehen.', knopf('+ Neuer Fall', anlegen, 'haupt gross')),
     h('div', { class: 'zeile' },
       feld('Filtern nach Name, Aktenzeichen oder Rechtsgebiet', 'filter', { type: 'search',
         value: filter.text, oninput: e => { filter.text = e.target.value; zeige(); } }),

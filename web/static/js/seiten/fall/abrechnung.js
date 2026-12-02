@@ -1,5 +1,5 @@
 // Zeiten, Rechnungsempfänger und Rechnungen
-import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, kosit, melde, senden,
+import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, kosit, melde, menue, senden,
   tabelle } from '../../kern.js';
 
 const stunden = min => `${(min / 60).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std.`;
@@ -43,7 +43,8 @@ async function empfaenger({ url, lesen }) {
   const e = await lesen(url('empfaenger'));
   return karte('Rechnungsempfänger',
     h('p', { class: 'leise' }, 'Vor dem Erstellen speichern: Die Daten werden fest in die Rechnung übernommen. '
-      + 'Für die XRechnung ist die E-Mail nötig, bei Behörden meist die Leitweg-ID.'),
+      + 'Für die XRechnung (elektronische Rechnung als XML-Datei) ist die E-Mail nötig, bei Behörden meist die '
+      + 'Leitweg-ID: eine Kennung, die Ihnen die Behörde mitteilt.'),
     formular({}, async d => { await senden(url('empfaenger'), d, 'PUT'); melde('Empfänger gespeichert'); },
       h('div', { class: 'zeile' }, [['name', 'Name'], ['strasse', 'Straße und Nr.'], ['plz', 'PLZ'], ['ort', 'Ort'],
         ['email', 'E-Mail'], ['referenz', 'Referenz / Leitweg-ID']].map(([k, t]) => feld(t, k, { value: e[k] }))),
@@ -140,15 +141,15 @@ function rechnungen({ url, lesen }, setzeNeu) {
       : r.storniert_durch ? `Storniert durch ${r.storniert_durch}`
         : [ZAHLUNG[r.zahlstatus] || 'Offen', r.gezahlt_am && ` (${datum(r.gezahlt_am)})`,
           r.angerechnet_in && `, angerechnet in ${r.angerechnet_in}`];
-    return karte('Rechnungen',
-      istAdmin() && erstellen(url, alle, neu),
+    const offenBearbeitbar = r => istAdmin() && r.art !== 'storno' && !r.storniert_durch && !r.angerechnet_in;
+    return h('section', { class: 'karte offen' }, h('h2', {}, 'Rechnungen'),
       tabelle(['Nummer', 'Art', 'Datum', 'Netto', 'Status', 'E-Rechnung', ''], alle.map(r => [
         h('strong', {}, r.nummer), ART[r.art] || 'Rechnung', datum(r.datum),
         euro(r.art === 'storno' ? -r.betrag : r.betrag), status(r),
         kosit(r.kosit),
         h('div', { class: 'knoepfe' },
           h('a', { class: 'knopf', href: url('rechnungen', r.id, 'druck'), target: '_blank', rel: 'noopener' }, 'Drucken'),
-          knopf('XRechnung', async () => {
+          menue(`Weitere Aktionen für Rechnung ${r.nummer}`, knopf('XRechnung herunterladen', async () => {
             const a = await fetch(url('rechnungen', r.id, 'xrechnung'));
             if (!a.ok) throw new Error((await a.json()).detail);
             const name = /filename="([^"]+)"/.exec(a.headers.get('content-disposition'))[1];
@@ -159,11 +160,14 @@ function rechnungen({ url, lesen }, setzeNeu) {
             setTimeout(() => URL.revokeObjectURL(ziel), 10000);
           }),
           // Storniert: erledigt; angerechnet: lehnt der Server ab (erst die Schlussrechnung stornieren)
-          istAdmin() && r.art !== 'storno' && !r.storniert_durch && !r.angerechnet_in
-            && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
+          offenBearbeitbar(r) && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
             .map(s => zahlung(r, s)),
-          istAdmin() && r.art !== 'storno' && !r.storniert_durch && !r.angerechnet_in && storno(r))]),
-      'Noch keine Rechnungen.'));
+          offenBearbeitbar(r) && storno(r)))]),
+      'Noch keine Rechnungen.'),
+      alle.length > 0 && h('p', { class: 'leise' }, 'Unter „⋯“: XRechnung herunterladen (die Rechnung als '
+        + 'XML-Datei, die Behörden und viele Firmen verlangen), Zahlung vermerken und Stornieren.'),
+      istAdmin() && h('details', { class: 'neu-rechnung', open: !alle.length },
+        h('summary', {}, '+ Neue Rechnung erstellen'), erstellen(url, alle, neu)));
   });
 }
 

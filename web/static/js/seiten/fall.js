@@ -1,5 +1,5 @@
 // Ein Fall. Adresse: #/fall/<Kurzname>/<Bereich>
-import { feld, formular, h, istAdmin, melde, pfad, senden, STATUS } from '../kern.js';
+import { feld, formular, h, istAdmin, melde, pfad, senden, STATUS, statusMarke } from '../kern.js';
 import { gebietsliste } from './faelle.js';
 import abrechnung from './fall/abrechnung.js';
 import dokumente from './fall/dokumente.js';
@@ -10,15 +10,16 @@ import protokoll from './fall/protokoll.js';
 import schriftverkehr from './fall/schriftverkehr.js';
 import uebersicht from './fall/uebersicht.js';
 
+// Adresse → [Reiter, Seite, nur Admin, Symbol, wozu der Bereich da ist]
 const BEREICHE = {
-  uebersicht: ['Übersicht', uebersicht],
-  dokumente: ['Dateien', dokumente],
-  fristen: ['Fristen', fristen],
-  ki: ['KI-Analyse', ki],
-  schriftverkehr: ['Schriftverkehr', schriftverkehr],
-  einwilligungen: ['Einwilligungen', einwilligungen],
-  abrechnung: ['Abrechnung', abrechnung],
-  protokoll: ['Protokoll', protokoll, true],  // nur Admin
+  uebersicht: ['Übersicht', uebersicht, false, '📋', 'Akte, Kontakte und Notizen zu diesem Fall.'],
+  dokumente: ['Dateien', dokumente, false, '📂', 'Alle Schreiben, Scans und E-Mails dieses Falls, nach Ordnern sortiert.'],
+  fristen: ['Fristen', fristen, false, '⏰', 'Fristen und Termine dieses Falls. Erkannte Fristen bitte immer mit dem Original vergleichen.'],
+  ki: ['KI-Analyse', ki, false, '🤖', 'Die KI fasst den Fall zusammen und beantwortet Fragen. Ergebnisse sind Vorschläge.'],
+  schriftverkehr: ['Schriftverkehr', schriftverkehr, false, '✉️', 'Nachrichten über das beA und Diktate.'],
+  einwilligungen: ['Einwilligungen', einwilligungen, false, '✍️', 'Unterschriften des Mandanten, z. B. Einwilligungen und Empfangsbestätigungen.'],
+  abrechnung: ['Abrechnung', abrechnung, false, '💶', 'Zeiten erfassen und Rechnungen schreiben.'],
+  protokoll: ['Protokoll', protokoll, true, '📜', 'Wer hat wann was in diesem Fall geändert.'],
 };
 
 export default async function fall(ctx) {
@@ -34,11 +35,15 @@ export default async function fall(ctx) {
   }
   const url = (...teile) => pfad('mandates', slug, ...teile);
   const inhalt = await BEREICHE[name][1]({ ...ctx, slug, url, meta });
-  const titel = h('h1', {}, meta.anzeigename || slug);
+  const titel = h('span', {}, meta.anzeigename || slug);
+  let marke = statusMarke(meta.status);
   const stammdaten = istAdmin() && h('details', {}, h('summary', {}, 'Stammdaten bearbeiten'),
     formular({}, async d => {
       const neu = await senden(url('meta'), d);
-      if (ctx.aktiv()) titel.textContent = neu.anzeigename || slug;
+      if (ctx.aktiv()) {
+        titel.textContent = neu.anzeigename || slug;
+        marke.replaceWith(marke = statusMarke(neu.status));
+      }
       melde('Stammdaten gespeichert');
     }, h('div', { class: 'zeile' },
       feld('Name', 'anzeigename', { value: meta.anzeigename, maxlength: 100 }),
@@ -46,11 +51,14 @@ export default async function fall(ctx) {
       feld('Aktenzeichen', 'aktenzeichen', { value: meta.aktenzeichen, maxlength: 50 }),
       feld('Status', 'status', { optionen: STATUS, value: meta.status || 'laufend' }),
       h('button', { type: 'submit' }, 'Speichern')), gebietsliste()));
-  return h('div', {}, titel,
-    h('div', { class: 'leise' }, [slug, meta.rechtsgebiet, meta.aktenzeichen && `Az. ${meta.aktenzeichen}`]
-      .filter(Boolean).join(' · ')),
+  return h('div', {},
+    h('div', { class: 'fallkopf' }, h('h1', {}, titel), marke,
+      h('p', { class: 'leise' }, [meta.aktenzeichen && `Az. ${meta.aktenzeichen}`, meta.rechtsgebiet || 'Ohne Rechtsgebiet',
+        `Kurzname ${slug}`].filter(Boolean).join(' · '))),
     stammdaten,
-    h('nav', { class: 'reiter', 'aria-label': 'Bereiche des Falls' }, bereiche.map(([k, [text]]) =>
-      h('a', { href: `#/fall/${encodeURIComponent(slug)}/${k}`, 'aria-current': k === name && 'page' }, text))),
+    h('nav', { class: 'reiter', 'aria-label': 'Bereiche des Falls' }, bereiche.map(([k, [text, , , symbol]]) =>
+      h('a', { href: `#/fall/${encodeURIComponent(slug)}/${k}`, 'aria-current': k === name && 'page' },
+        h('span', { 'aria-hidden': 'true' }, symbol, ' '), text))),
+    h('p', { class: 'erklaerung' }, BEREICHE[name][4]),
     inhalt);
 }

@@ -6,6 +6,7 @@ import archiv from './seiten/archiv.js';
 import faelle from './seiten/faelle.js';
 import fall from './seiten/fall.js';
 import fristen from './seiten/fristen.js';
+import heute from './seiten/heute.js';
 import kanzleirechnungen from './seiten/kanzleirechnungen.js';
 import passwort from './seiten/passwort.js';
 import status from './seiten/status.js';
@@ -13,41 +14,68 @@ import suche from './seiten/suche.js';
 import verwaltung from './seiten/verwaltung.js';
 import werkzeuge from './seiten/werkzeuge.js';
 
-// Adresse → [Seite, Name in der Navigation, nur Admin]
+// Adresse → [Seite, Name in der Navigation, Symbol, nur Admin]
 const SEITEN = {
-  faelle: [faelle, 'Fälle'],
-  fall: [fall, ''],
-  fristen: [fristen, 'Fristen'],
-  suche: [suche, ''],
-  passwort: [() => passwort({ fertig: passwortGeaendert }), ''],
-  werkzeuge: [werkzeuge, 'Werkzeuge'],
-  kanzleirechnungen: [kanzleirechnungen, 'Kanzleirechnungen', true],
-  archiv: [archiv, 'Archiv', true],
-  status: [status, 'Status', true],
-  verwaltung: [verwaltung, 'Verwaltung', true],
+  heute: [heute, 'Heute', '🏠'],
+  faelle: [faelle, 'Fälle', '📁'],
+  fall: [fall],
+  fristen: [fristen, 'Fristen', '⏰'],
+  suche: [suche],
+  passwort: [() => passwort({ fertig: passwortGeaendert })],
+  werkzeuge: [werkzeuge, 'Werkzeuge', '🧰'],
+  kanzleirechnungen: [kanzleirechnungen, 'Kanzleirechnungen', '💶', true],
+  archiv: [archiv, 'Archiv', '🗄️', true],
+  status: [status, 'Status', '🩺', true],
+  verwaltung: [verwaltung, 'Verwaltung', '⚙️', true],
 };
+const ALLE = ['heute', 'faelle', 'fristen', 'werkzeuge'];
+const KANZLEI = ['kanzleirechnungen', 'archiv', 'status', 'verwaltung'];
 
 const kopf = document.getElementById('kopf');
+const leiste = document.getElementById('leiste');
 const inhalt = document.getElementById('inhalt');
 const warnung = h('div', { class: 'warnung kopfwarnung', role: 'alert', hidden: true });
 inhalt.before(warnung);
 let ansicht = new AbortController();
 let letzterNutzer = null;
 
+// Unter 900 px ist die Seitenleiste ein ausklappbares Menü
+const menueKnopf = h('button', { type: 'button', class: 'menueknopf', 'aria-expanded': 'false', 'aria-controls': 'leiste',
+  onclick: () => menueOffen(menueKnopf.getAttribute('aria-expanded') !== 'true') },
+h('span', { 'aria-hidden': 'true' }, '☰ '), 'Menü');
+function menueOffen(offen, fokus = true) {
+  menueKnopf.setAttribute('aria-expanded', String(offen));
+  leiste.classList.toggle('offen', offen);
+  if (offen) leiste.querySelector('a')?.focus();
+  else if (fokus && leiste.contains(document.activeElement)) menueKnopf.focus();
+}
+leiste.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && leiste.classList.contains('offen')) { menueOffen(false); menueKnopf.focus(); }
+});
+
+const eintrag = (k, aktiv) => h('li', {}, h('a', { href: '#/' + k, 'aria-current': k === aktiv && 'page' },
+  h('span', { class: 'symbol', 'aria-hidden': 'true' }, SEITEN[k][2]), SEITEN[k][1]));
+
 function zeigeKopf(aktiv) {
-  kopf.hidden = false;
-  kopf.replaceChildren(
-    h('strong', {}, 'FEE-Agent'),
-    h('nav', { 'aria-label': 'Hauptmenü' }, Object.entries(SEITEN)
-      .filter(([, [, name, admin]]) => name && (!admin || istAdmin()))
-      .map(([k, [, name]]) => h('a', { href: '#/' + k, 'aria-current': k === aktiv && 'page' }, name))),
-    formular({ role: 'search' }, d => {
+  kopf.hidden = leiste.hidden = false;
+  document.body.classList.add('angemeldet');
+  menueOffen(false, false);
+  kopf.replaceChildren(menueKnopf, h('strong', { class: 'kopf-name' }, 'FEE-Agent'),
+    formular({ role: 'search', class: 'suche' }, d => {
       if (d.q.trim()) location.hash = '#/suche/' + encodeURIComponent(d.q.trim());
-    }, h('input', { name: 'q', type: 'search', placeholder: 'Alle Fälle durchsuchen',
-      'aria-label': 'Alle Fälle durchsuchen' })),
-    h('span', { class: 'leise' }, `${zustand.nutzer.user} (${zustand.nutzer.role})`),
-    h('a', { href: '#/passwort', 'aria-current': aktiv === 'passwort' && 'page' }, 'Passwort ändern'),
-    knopf('Abmelden', abmelden));
+    }, h('input', { name: 'q', type: 'search', placeholder: '🔍 Alle Fälle durchsuchen (Name, Text, Frist …)',
+      'aria-label': 'Alle Fälle durchsuchen' })));
+  leiste.replaceChildren(
+    h('div', { class: 'leiste-name' }, h('span', { 'aria-hidden': 'true' }, '⚖️ '), 'FEE-Agent'),
+    h('nav', { 'aria-label': 'Hauptmenü' }, h('ul', {}, ALLE.map(k => eintrag(k, aktiv))),
+      istAdmin() && [h('p', { class: 'leiste-titel', id: 'leiste-kanzlei' }, 'Kanzlei'),
+        h('ul', { 'aria-labelledby': 'leiste-kanzlei' }, KANZLEI.map(k => eintrag(k, aktiv)))]),
+    h('div', { class: 'leiste-nutzer' },
+      h('p', {}, h('span', { 'aria-hidden': 'true' }, '👤 '), h('strong', {}, zustand.nutzer.user),
+        h('span', { class: 'leise' }, istAdmin() ? ' · Admin' : ' · Mitarbeiter')),
+      h('a', { href: '#/passwort', 'aria-current': aktiv === 'passwort' && 'page' },
+        h('span', { class: 'symbol', 'aria-hidden': 'true' }, '🔑'), 'Passwort ändern'),
+      knopf('Abmelden', abmelden)));
 }
 
 async function abmelden() {
@@ -81,8 +109,10 @@ async function zeige() {
   inhalt.replaceChildren(h('p', { class: 'leise' }, 'Wird geladen …'));
   pruefeWarnungen(a.signal);
   if (!zustand.nutzer || zustand.nutzer.startpasswort) {
-    kopf.hidden = true;
+    kopf.hidden = leiste.hidden = true;
+    document.body.classList.remove('angemeldet');
     kopf.replaceChildren();
+    leiste.replaceChildren();
     inhalt.replaceChildren(zustand.nutzer ? passwort({ fertig: angemeldet, abmelden }) : anmeldung(angemeldet));
     inhalt.querySelector('[autofocus]').focus();  // autofocus wirkt nur beim ersten Laden
     return;
@@ -90,8 +120,8 @@ async function zeige() {
   let teile;
   try { teile = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); }
   catch { teile = []; }
-  const name = Object.hasOwn(SEITEN, teile[0]) ? teile[0] : 'faelle';
-  const [seite, , nurAdmin] = SEITEN[name];
+  const name = Object.hasOwn(SEITEN, teile[0]) ? teile[0] : 'heute';
+  const [seite, , , nurAdmin] = SEITEN[name];
   zeigeKopf(name === 'fall' ? 'faelle' : name);
   try {
     if (nurAdmin && !istAdmin()) throw new Error('Dafür sind Admin-Rechte erforderlich.');
@@ -122,7 +152,7 @@ function angemeldet(nutzer) {
 
 function passwortGeaendert(nutzer) {
   angemeldet(nutzer);
-  location.hash = '#/faelle';
+  location.hash = '#/heute';
 }
 
 zustand.abgemeldet = () => {

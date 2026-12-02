@@ -10,7 +10,7 @@ export const kopie = p => p ? h('div', { class: ['abgelehnt', 'gesperrt', 'unkla
   ? 'rot' : 'leise' }, p.text) : h('div', { class: 'leise' }, 'Nicht an Paperless übergeben');
 
 export const uebergabeKnopf = (p, url, neu) => (!p || ['abgelehnt', 'gesperrt'].includes(p.zustand))
-  && knopf(p ? 'Erneut an Paperless' : 'An Paperless', async () => {
+  && knopf(p ? 'Erneut an Paperless' : 'An Paperless (Dokumentenarchiv)', async () => {
     if (!await frage('An Paperless übergeben?', 'Paperless bekommt den ganzen Inhalt der Datei, aber nicht den '
       + 'Namen des Falls oder der Datei.', 'Übergeben', 'haupt')) return;
     await senden(url);

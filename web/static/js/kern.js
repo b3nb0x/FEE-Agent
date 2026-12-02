@@ -149,7 +149,7 @@ export function rest(d) {
 export const euro = x => Number(x).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 
 export function tabelle(koepfe, zeilen, leer) {
-  if (!zeilen.length) return h('p', { class: 'leise' }, leer);
+  if (!zeilen.length) return typeof leer === 'string' ? h('p', { class: 'leise' }, leer) : leer;
   return h('table', { class: 'karten' },
     koepfe.some(Boolean) && h('thead', {}, h('tr', {}, koepfe.map(k => h('th', { scope: 'col' }, k)))),
     h('tbody', {}, zeilen.map(z => h('tr', {}, z.map(zelle => h('td', {}, zelle))))));
@@ -158,8 +158,34 @@ export function tabelle(koepfe, zeilen, leer) {
 export const karte = (titel, ...inhalt) =>
   h('section', { class: 'karte' }, titel && h('h2', {}, titel), ...inhalt);
 
+// Seitentitel, ein Satz „Wozu ist das da?“ und höchstens eine Hauptaktion
+export const seitenkopf = (titel, erklaerung, ...aktionen) => h('div', { class: 'seitenkopf' },
+  h('div', {}, h('h1', {}, titel), erklaerung && h('p', { class: 'erklaerung' }, erklaerung)),
+  aktionen.some(Boolean) && h('div', { class: 'knoepfe' }, aktionen));
+
+// Leerer Zustand: Symbol, was das heißt und was man als Nächstes tut
+export const leer = (symbol, text, ...aktion) => h('div', { class: 'leer' },
+  h('span', { class: 'leer-symbol', 'aria-hidden': 'true' }, symbol), h('p', {}, text), aktion);
+
+// Menü „⋯“ für seltene Aktionen. details ist nativ per Tastatur bedienbar; Esc und Klick daneben schließen.
+export function menue(beschriftung, ...eintraege) {
+  const zu = () => { m.open = false; m.firstChild.focus(); };
+  const m = h('details', { class: 'menue',
+    ontoggle: () => m.open && document.querySelectorAll('details.menue[open]')
+      .forEach(x => { if (x !== m) x.open = false; }),
+    onkeydown: e => { if (e.key === 'Escape' && m.open) zu(); } },
+  h('summary', { 'aria-label': beschriftung, title: beschriftung }, '⋯'), h('div', { class: 'menue-inhalt' }, eintraege));
+  // Vor der Aktion schließen (Erfassungsphase): Der Fokus steht dann auf „⋯“, dorthin kehrt er aus Dialogen zurück
+  m.lastChild.addEventListener('click', e => { if (e.target.closest('button, a')) zu(); }, true);
+  return m;
+}
+document.addEventListener('click', e => document.querySelectorAll('details.menue[open]')
+  .forEach(m => { if (!m.contains(e.target)) m.open = false; }));
+
 export const STATUS = [['neu', 'Neu'], ['laufend', 'Laufend'], ['wartend', 'Wartend'],
   ['abgeschlossen', 'Abgeschlossen']];
+export const statusMarke = s => h('span', { class: `marke status-${s || 'laufend'}` },
+  Object.fromEntries(STATUS)[s || 'laufend'] || s);
 export const RECHTSGEBIETE = ['Arbeitsrecht', 'Erbrecht', 'Familienrecht', 'Mietrecht',
   'Sozialrecht', 'Strafrecht', 'Verkehrsrecht', 'Vertragsrecht', 'Verwaltungsrecht'];
 

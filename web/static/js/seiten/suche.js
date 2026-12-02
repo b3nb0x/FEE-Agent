@@ -1,4 +1,4 @@
-import { datenImText, h, karte, meldeFehler, tabelle } from '../kern.js';
+import { datenImText, h, karte, leer, meldeFehler, seitenkopf, tabelle } from '../kern.js';
 
 const ZIEL = { Frist: 'fristen', Termin: 'fristen', Notiz: 'uebersicht', Kontakt: 'uebersicht',
   Aktenzeichen: 'uebersicht', 'MANDAT.md': 'uebersicht' };
@@ -17,9 +17,10 @@ export default async function suche(ctx) {
       ...(p.hinweis ? [h('p', { class: 'warnung' }, p.hinweis)] : []),
       ...(p.treffer.length ? [karte('Weitere Treffer aus Paperless', zeigen(p.treffer, ''))] : [])), meldeFehler);
   }
-  return h('div', {}, h('h1', {}, q ? `Suche: ${q}` : 'Suche'),
-    q.length < 3 ? h('p', { class: 'karte' }, 'Bitte oben mindestens 3 Zeichen eingeben.')
-      : karte('', zeigen(treffer, 'Keine eigenen Treffer in aktiven Fällen.'),
+  return h('div', {}, seitenkopf(q ? `Suche: ${q}` : 'Suche', 'Sucht in Dateien, Notizen, Fristen und Akten aller '
+    + 'aktiven Fälle.'),
+    q.length < 3 ? h('div', { class: 'karte' }, leer('🔍', 'Bitte oben mindestens 3 Zeichen eingeben.'))
+      : karte('', zeigen(treffer, leer('🔍', 'Keine Treffer in aktiven Fällen. Versuchen Sie ein anderes Wort.')),
         treffer.length >= 50 && h('p', { class: 'leise' }, 'Es gibt vielleicht weitere Treffer. Bitte genauer suchen.')),
     ergaenzung);
 }

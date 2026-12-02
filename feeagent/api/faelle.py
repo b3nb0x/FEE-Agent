@@ -47,6 +47,38 @@ def mandates():
     return out
 
 
+def _rechnung_offen(r: dict) -> bool:
+    return r["art"] != "storno" and not r["storniert_durch"] and not r["angerechnet_in"] \
+        and r["zahlstatus"] in ("offen", "mahnung")
+
+
+@router.get("/api/heute")
+def heute():
+    """Startseite: nur lesen, nur aktive Fälle, dieselben Quellen wie Fälle, Fristen und Abrechnung."""
+    jetzt = time.time()
+    bis = date.fromtimestamp(jetzt + 7 * 86400).isoformat()
+    meta, zuletzt_audit = db.alle_meta(), db.audit_je_fall()
+    faelle, dateien_neu, rechnungen = [], 0, []
+    for m in agent.list_mandates():
+        slug, p = m["slug"], agent.mandate_path(m["slug"])
+        name = meta.get(slug, {}).get("anzeigename") or slug
+        zeiten = [f.stat().st_mtime for f in originale(p).values()]
+        dateien_neu += sum(z >= jetzt - 7 * 86400 for z in zeiten)
+        datei_zuletzt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(max(zeiten + [(p / "MANDAT.md").stat().st_mtime])))
+        faelle.append({"slug": slug, "anzeigename": name, "status": meta.get(slug, {}).get("status") or "laufend",
+                       "zuletzt": max(datei_zuletzt, zuletzt_audit.get(slug, ""))})
+        rechnungen += [{"mandate": slug, "anzeigename": name, "nummer": r["nummer"], "brutto": r["brutto"]}
+                       for r in db.rechnungen(slug) if _rechnung_offen(r)]
+    aktiv = {f["slug"]: f["anzeigename"] for f in faelle}
+    offen = [f for f in db.alle_fristen() if not f["erledigt"] and f["mandate"] in aktiv]
+    return {
+        "fristen": [{**f, "anzeigename": aktiv[f["mandate"]]} for f in offen if f["datum"] <= bis],
+        "ungeprueft": sum(f["text"].startswith("auto:") for f in offen),
+        "dateien_neu": dateien_neu,
+        "rechnungen": rechnungen,
+        "zuletzt": sorted(faelle, key=lambda f: f["zuletzt"], reverse=True)[:6]}
+
+
 @router.delete("/api/mandates/{slug}")
 def delete_mandate(slug: str, request: Request, trotzdem: bool = False):
     """Mandat archivieren (nach _archiv/), nicht löschen – Rechtsdaten."""

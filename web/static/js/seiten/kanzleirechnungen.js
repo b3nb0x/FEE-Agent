@@ -1,5 +1,5 @@
 // Rechnungen an die Kanzlei, ohne Fall (nur Admin)
-import { bereich, datum, feld, formular, h, karte, knopf, kosit, melde, pfad, senden, tabelle } from '../kern.js';
+import { bereich, datum, feld, formular, h, karte, knopf, kosit, melde, pfad, seitenkopf, senden, tabelle } from '../kern.js';
 import { kopie, uebergabeKnopf } from './paperless.js';
 
 export default async function kanzleirechnungen({ lesen }) {
@@ -14,7 +14,8 @@ export default async function kanzleirechnungen({ lesen }) {
         uebergabeKnopf(r.paperless, pfad('kanzleirechnungen', r.name, 'paperless'), neu))]),
     'Noch keine Rechnungen.'),
     h('p', {}, knopf('Liste aktualisieren', neu))));
-  return h('div', {}, h('h1', {}, 'Rechnungen an die Kanzlei'),
+  return h('div', {}, seitenkopf('Rechnungen an die Kanzlei', 'Eingangsrechnungen der Kanzlei selbst (Miete, '
+    + 'Software, Büromaterial), getrennt von den Fällen.'),
     h('p', { class: 'warnung' }, 'Aufbewahrung bitte mit der Steuerberatung klären. FEE-Agent löscht hier nichts. '
       + 'XML-Rechnungen prüft der KoSIT-Validator auf Form und Regeln der XRechnung, nicht auf steuerliche '
       + 'Richtigkeit. Abgelehnte Rechnungen bleiben als Beleg gespeichert.'),

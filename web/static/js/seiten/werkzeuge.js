@@ -1,5 +1,5 @@
 // RVG-Rechner und Vorlagen
-import { bereich, dialog, euro, feld, formular, frage, h, istAdmin, karte, knopf, senden, tabelle } from '../kern.js';
+import { bereich, dialog, euro, feld, formular, frage, h, istAdmin, karte, knopf, seitenkopf, senden, tabelle } from '../kern.js';
 
 const SAETZE = [['1.3', 'Geschäftsgebühr, Nr. 2300 VV (1,3; Rahmen 0,5–2,5)'],
   [' 1.3', 'Verfahrensgebühr 1. Instanz, Nr. 3100 VV (1,3)'], ['1.2', 'Terminsgebühr 1. Instanz, Nr. 3104 VV (1,2)'],
@@ -55,5 +55,6 @@ const vorlagen = ({ lesen }) => bereich(async neu => {
 });
 
 export default async function werkzeuge(ctx) {
-  return h('div', {}, h('h1', {}, 'Werkzeuge'), rvg(), await vorlagen(ctx));
+  return h('div', {}, seitenkopf('Werkzeuge', 'Hilfsmittel für alle Fälle: Gebühren nach dem RVG ausrechnen und '
+    + 'Textvorlagen für Schriftsätze.'), rvg(), await vorlagen(ctx));
 }

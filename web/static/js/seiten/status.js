@@ -1,5 +1,5 @@
 // Zustand auf einen Blick, ohne Namen von Fällen oder Dateien (nur Admin)
-import { bereich, datum, h, karte, knopf, tabelle } from '../kern.js';
+import { bereich, datum, h, karte, knopf, seitenkopf, tabelle } from '../kern.js';
 
 const zeit = s => new Date(s * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 const gb = b => (b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 });
@@ -32,12 +32,13 @@ function gesamt(jetzt, g) {
 }
 
 // Offene Einrichtungsschritte; verschwinden, sobald erledigt
-const offen = liste => liste.length > 0 && h('section', { class: 'karte warnung' }, h('h2', {}, 'Was fehlt noch?'),
+export const offen = liste => liste.length > 0 && h('section', { class: 'karte warnung' }, h('h2', {}, 'Was fehlt noch?'),
   h('ul', {}, liste.map(o => h('li', {}, o.text, ' ', o.wo.startsWith('#/')
     ? h('a', { href: o.wo }, o.wo === '#/verwaltung' ? 'Zur Verwaltung' : 'Zur Seite') : h('span', { class: 'leise' }, `Anleitung: ${o.wo}`)))));
 
 export default async function status({ lesen }) {
-  return h('div', {}, h('h1', {}, 'Status'), await bereich(async neu => {
+  return h('div', {}, seitenkopf('Status', 'Läuft alles? Hier sehen Sie, ob Sicherungen, Paperless und KI '
+    + 'funktionieren. Rot heißt: bitte kümmern.'), await bereich(async neu => {
     const s = await lesen('/api/status');
     const p = s.paperless;
     const teil = (titel, zeilen) => karte(titel, tabelle(['Bereich', 'Stand'], zeilen));

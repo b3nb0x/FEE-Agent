@@ -744,6 +744,12 @@ def audit_zuletzt(aktion: str) -> str:
         return c.execute("SELECT MAX(zeit) FROM audit WHERE aktion=?", (aktion,)).fetchone()[0] or ""
 
 
+def audit_je_fall() -> dict:
+    """Fall → Zeit der letzten protokollierten Änderung."""
+    with conn() as c:
+        return dict(c.execute("SELECT mandate, MAX(zeit) FROM audit WHERE mandate<>'' GROUP BY mandate"))
+
+
 def audit_liste(mandate: str = "", limit: int = 100) -> list:
     with conn() as c:
         if mandate:

@@ -1,4 +1,4 @@
-import { bereich, datum, dialog, feld, frage, h, istAdmin, karte, knopf, melde, senden } from '../../kern.js';
+import { bereich, datum, dialog, feld, frage, h, istAdmin, karte, knopf, leer, melde, menue, senden } from '../../kern.js';
 import { kopie, uebergabeKnopf } from '../paperless.js';
 
 // Fristen mit KI suchen: gleiche Ziele und Freigaben wie die KI-Analyse
@@ -108,11 +108,17 @@ export default async function dokumente(ctx) {
   const kiAusgabe = h('div');
   const stand = h('p', { role: 'status', class: 'leise' });
   const hinweise = h('div');
-  let aktuell = null;  // Ordner-ID, null = Eingang
+  // Geöffneter Ordner steht in der Adresse (#/fall/<slug>/dokumente/<id>): Neuladen und Zurück-Taste
+  let aktuell = Number(ctx.teile[2]) || null;  // null oder unbekannt = Eingang
+  let ersterAufbau = true;
   let suche = '';
   let ansicht;
-  // Nach dem Neuaufbau wäre der Fokus sonst verloren: Ordnerknopf oder Überschrift fokussieren
-  const fokus = wahl => ansicht.querySelector(wahl === 'baum' ? 'button.ordner[aria-current]' : 'h3')?.focus();
+  // Nach dem Neuaufbau wäre der Fokus sonst verloren: Ordnerknopf oder Überschrift fokussieren.
+  // Auf dem Handy ist der Baum zugeklappt, dann die Überschrift.
+  const fokus = wahl => {
+    const el = wahl === 'baum' && ansicht.querySelector('button.ordner[aria-current]');
+    (el?.offsetParent ? el : ansicht.querySelector('h3'))?.focus();
+  };
 
   const verschieben = async (namen, ziel, neu) => {
     await senden(url('dokumente', 'verschieben'), { namen, ordner: ziel.id });
@@ -127,6 +133,9 @@ export default async function dokumente(ctx) {
     const hilfen = ordnerHilfen(alle);
     const ordner = hilfen.nach.get(aktuell) || hilfen.eingang;
     aktuell = ordner.id;
+    const adresse = `#/fall/${encodeURIComponent(slug)}/dokumente/${ordner.id}`;
+    if (location.hash !== adresse && ctx.aktiv()) history[ersterAufbau ? 'replaceState' : 'pushState'](null, '', adresse);
+    ersterAufbau = false;
     const imPapierkorb = ordner.fest === 'papierkorb';
     const oeffnen = async (o, wahl) => {
       aktuell = o.id;
@@ -168,7 +177,14 @@ export default async function dokumente(ctx) {
       melde(`Ordner „${d.name.trim()}" angelegt`);
       await oeffnen({ id: r.id });
     });
-    const baum = h('nav', { class: 'ordnerbaum', 'aria-label': 'Ordner' }, zweig(null), ordnerNeu);
+    const baum = h('nav', { class: 'ordnerbaum', id: 'ordnerbaum', 'aria-label': 'Ordner' }, zweig(null), ordnerNeu);
+    // Nur auf dem Handy sichtbar: Der Baum ist dort zugeklappt und öffnet sich mit diesem Knopf
+    const baumKnopf = h('button', { type: 'button', class: 'baumknopf', 'aria-expanded': 'false',
+      'aria-controls': 'ordnerbaum', onclick: () => {
+        const offen = baumKnopf.getAttribute('aria-expanded') !== 'true';
+        baumKnopf.setAttribute('aria-expanded', String(offen));
+        baum.classList.toggle('offen', offen);
+      } }, h('span', { 'aria-hidden': 'true' }, '📂 '), `Ordner: ${ordner.name}`, h('span', { class: 'leise' }, ' (wechseln)'));
 
     // ---- Kopf des Ordners: Brotkrumen und Ordner-Aktionen
     const krumen = h('nav', { 'aria-label': 'Sie sind hier' }, h('ol', { class: 'brotkrumen' },
@@ -236,36 +252,26 @@ export default async function dokumente(ctx) {
       const [symbol, art] = typ(d.name);
       const haken = h('input', { type: 'checkbox', 'aria-label': `„${d.name}" auswählen`,
         onchange: () => { auswahl[haken.checked ? 'add' : 'delete'](d.name); zeigeAuswahl(); } });
-      const menue = h('details', { class: 'menue',
-        ontoggle: () => menue.open && document.querySelectorAll('details.menue[open]')
-          .forEach(m => { if (m !== menue) m.open = false; }),
-        onkeydown: e => { if (e.key === 'Escape' && menue.open) { menue.open = false; menue.firstChild.focus(); } } });
-      const zu = () => { menue.open = false; };
-      menue.append(h('summary', { 'aria-label': `Weitere Aktionen für „${d.name}"`, title: 'Weitere Aktionen' }, '⋯'),
-        h('div', { class: 'menue-inhalt' },
-          d.text ? knopf('Text anzeigen', async () => {
-            zu();
-            const r = await lesen(url('dokumente', d.name, 'text'));
-            text.replaceChildren(karte(`Text: ${d.name}`, h('pre', { tabindex: 0 }, r.text)));
-            text.scrollIntoView();
-          }) : h('span', { class: 'leise' }, 'Kein Text erkannt'),
-          d.text && !/\.xml$/i.test(d.name) && knopf('Fristen mit KI suchen', async () => {
-            zu();
-            await kiFristen(ctx, d.name, kiAusgabe);
-            kiAusgabe.scrollIntoView();
-          }),
-          knopf('In Ordner verschieben …', async () => {
-            zu();
-            const ziel = await zielWaehlen(hilfen, `„${d.name}" verschieben`, ordner.id);
-            if (ziel) await verschieben([d.name], hilfen.nach.get(ziel), neu);
-          }),
-          !imPapierkorb && knopf('In den Papierkorb', async () => {
-            zu();
-            if (!await frage('In den Papierkorb legen?', `„${d.name}" kommt in den Papierkorb. Sie können die `
-              + 'Datei dort jederzeit wiederherstellen.', 'In den Papierkorb')) return;
-            await verschieben([d.name], hilfen.papierkorb, neu);
-          }, 'gefahr'),
-          istAdmin() && uebergabeKnopf(d.paperless, url('paperless') + '?name=' + encodeURIComponent(d.name), neu)));
+      const aktionen = menue(`Weitere Aktionen für „${d.name}"`,
+        d.text ? knopf('Text anzeigen', async () => {
+          const r = await lesen(url('dokumente', d.name, 'text'));
+          text.replaceChildren(karte(`Text: ${d.name}`, h('pre', { tabindex: 0 }, r.text)));
+          text.scrollIntoView();
+        }) : h('span', { class: 'leise' }, 'Kein Text erkannt'),
+        d.text && !/\.xml$/i.test(d.name) && knopf('Fristen mit KI suchen', async () => {
+          await kiFristen(ctx, d.name, kiAusgabe);
+          kiAusgabe.scrollIntoView();
+        }),
+        knopf('In Ordner verschieben …', async () => {
+          const ziel = await zielWaehlen(hilfen, `„${d.name}" verschieben`, ordner.id);
+          if (ziel) await verschieben([d.name], hilfen.nach.get(ziel), neu);
+        }),
+        !imPapierkorb && knopf('In den Papierkorb', async () => {
+          if (!await frage('In den Papierkorb legen?', `„${d.name}" kommt in den Papierkorb. Sie können die `
+            + 'Datei dort jederzeit wiederherstellen.', 'In den Papierkorb')) return;
+          await verschieben([d.name], hilfen.papierkorb, neu);
+        }, 'gefahr'),
+        istAdmin() && uebergabeKnopf(d.paperless, url('paperless') + '?name=' + encodeURIComponent(d.name), neu));
       return h('li', { draggable: 'true', 'data-name': d.name.toLocaleLowerCase('de'),
         ondragstart: e => {
           e.dataTransfer.setData(ZIEHEN, JSON.stringify(auswahl.has(d.name) ? [...auswahl] : [d.name]));
@@ -279,10 +285,10 @@ export default async function dokumente(ctx) {
         h('a', { class: 'knopf', href: url('dokumente', d.name), download: d.name,
           'aria-label': `„${d.name}" herunterladen` }, 'Herunterladen'),
         imPapierkorb && knopf('Wiederherstellen', () => verschieben([d.name], hilfen.eingang, neu), 'haupt'),
-        menue));
+        aktionen));
     });
-    const leer = h('p', { class: 'leise' }, imPapierkorb ? 'Der Papierkorb ist leer.'
-      : 'Noch keine Dateien. Ziehen Sie Dateien hierher oder klicken Sie auf „Datei auswählen".');
+    const nichts = imPapierkorb ? leer('🗑️', 'Der Papierkorb ist leer.')
+      : leer('📭', 'Noch keine Dateien. Ziehen Sie Dateien hierher oder klicken Sie auf „Datei auswählen".');
     const keinTreffer = h('p', { class: 'leise', hidden: true }, 'Keine Datei passt zur Suche.');
     const filtern = () => {
       const q = suche.trim().toLocaleLowerCase('de');
@@ -301,10 +307,10 @@ export default async function dokumente(ctx) {
         oninput: e => { suche = e.target.value; filtern(); } })),
       h('label', { class: 'haken' }, alleHaken, 'Alle auswählen'), sammel, zaehler);
     zeigeAuswahl();
-    const liste = zeilen.length ? h('ul', { class: 'dateiliste' }, zeilen) : leer;
+    const liste = zeilen.length ? h('ul', { class: 'dateiliste' }, zeilen) : nichts;
     filtern();
 
-    return h('div', { class: 'dateien' }, baum,
+    return h('div', { class: 'dateien' }, h('div', {}, baumKnopf, baum),
       h('div', { class: 'ordnerinhalt' }, krumen,
         h('div', { class: 'ordnerkopf' }, h('h3', { tabindex: -1 }, ordner.name), eigene), erklaerung, ablage, stand, hinweise,
         werkzeuge, liste, keinTreffer));

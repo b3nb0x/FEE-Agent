@@ -59,7 +59,8 @@ def test_analyse_startet_nie_automatisch():
     text = start[0].read_text(encoding="utf-8")
     # Nur der Knopf im Menü „⋯" einer Datei startet die Suche
     assert text.count("kiFristen(") == 2
-    assert re.search(r"knopf\('Fristen mit KI suchen', async \(\) => \{\s*zu\(\);\s*await kiFristen\(", text)
+    knopf_ = re.search(r"knopf\('Fristen mit KI suchen', async \(\) => \{\s*await kiFristen\(", text)
+    assert knopf_ and text.rfind("menue(", 0, knopf_.start()) > text.rfind("});", 0, knopf_.start())
 
 
 def test_dateien_ohne_endgueltiges_loeschen():

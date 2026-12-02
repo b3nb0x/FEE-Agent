@@ -1,5 +1,5 @@
 // Archiv: wiederherstellen oder endgültig löschen (nur Admin)
-import { datum, dialog, entwuerfe, feld, h, karte, knopf, melde, pfad, senden, tabelle } from '../kern.js';
+import { datum, dialog, entwuerfe, feld, h, knopf, leer, melde, menue, pfad, seitenkopf, senden, tabelle } from '../kern.js';
 
 async function loeschen(a, ctx) {
   let kennung;
@@ -43,9 +43,9 @@ async function widerruf(a, ctx) {
 
 export default async function archiv(ctx) {
   const alle = await ctx.lesen('/api/archiv');
-  return h('div', {}, h('h1', {}, 'Archiv'),
-    h('p', { class: 'leise' }, 'Archivierte Fälle bleiben vollständig erhalten, bis du sie endgültig löschst.'),
-    karte('', tabelle(['Fall', 'Archiviert am', ''], alle.map(a => [
+  return h('div', {}, seitenkopf('Archiv', 'Abgeschlossene Fälle, die ins Archiv verschoben wurden. Sie bleiben '
+    + 'vollständig erhalten und lassen sich jederzeit wiederherstellen.'),
+    h('section', { class: 'karte offen' }, tabelle(['Fall', 'Archiviert am', ''], alle.map(a => [
       [h('strong', {}, a.anzeigename), h('div', { class: 'leise' }, a.slug)],
       datum(a.datum),
       h('div', { class: 'knoepfe' },
@@ -54,7 +54,7 @@ export default async function archiv(ctx) {
           melde(`„${a.anzeigename}" wiederhergestellt`);
           ctx.neu();
         }),
-        knopf('Widerruf eintragen', () => widerruf(a, ctx)),
-        knopf('Endgültig löschen', () => loeschen(a, ctx), 'gefahr')),
-    ]), 'Das Archiv ist leer.')));
+        menue(`Weitere Aktionen für „${a.anzeigename}"`, knopf('Widerruf eintragen …', () => widerruf(a, ctx)),
+          knopf('Endgültig löschen …', () => loeschen(a, ctx), 'gefahr'))),
+    ]), leer('🗄️', 'Das Archiv ist leer. Fälle kommen hierher, wenn Sie sie in der Fallliste über „⋯“ ins Archiv verschieben.'))));
 }

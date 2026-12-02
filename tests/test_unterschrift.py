@@ -573,7 +573,7 @@ def test_oberflaeche_im_fall_nennt_die_grenzen():
                  "isSecureContext", "u.art !== 'kenntnis' && !u.widerrufen_am"):
         assert text in fall_js
     assert "type: 'file'" not in fall_js
-    assert "['Einwilligungen', einwilligungen]" in (JS / "seiten/fall.js").read_text(encoding="utf-8")
+    assert "['Einwilligungen', einwilligungen, false," in (JS / "seiten/fall.js").read_text(encoding="utf-8")
     texte = (JS / "seiten/unterschrifttexte.js").read_text(encoding="utf-8")
     assert "FEE-Agent prüft den Text nicht rechtlich" in texte and "required: true" in texte
 
