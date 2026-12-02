@@ -49,6 +49,76 @@ async function empfaenger({ url, lesen }) {
       h('button', { type: 'submit' }, 'Empfänger speichern')));
 }
 
+const ART = { rechnung: 'Rechnung', vorschuss: 'Vorschuss', storno: 'Storno' };
+const AUSLAGEN = ['Fahrtkosten Kfz (Nr. 7003 VV RVG)', 'Fahrtkosten andere Verkehrsmittel (Nr. 7004 VV RVG)',
+  'Tage- und Abwesenheitsgeld (Nr. 7005 VV RVG)', 'Dokumentenpauschale Kopien (Nr. 7000 VV RVG)'];
+
+// Eine weitere Position. Bei RVG rechnet der Server den Betrag aus Satz und Gegenstandswert.
+function posten(art) {
+  const felder = {
+    auslage: [feld('Auslage', 'text', { list: 'auslagen', required: true, maxlength: 300 }),
+      feld('Betrag netto in €', 'betrag', { inputmode: 'decimal', required: true, placeholder: 'z. B. 12,60' })],
+    vorschuss: [feld('Vorschuss für', 'text', { required: true, maxlength: 300, value: 'Vorschuss nach § 9 RVG' }),
+      feld('Betrag netto in €', 'betrag', { inputmode: 'decimal', required: true })],
+    rvg: [feld('VV-Nr.', 'vv', { required: true, pattern: '[0-9]{4}', placeholder: '3100', size: 5 }),
+      feld('Gebühr', 'text', { required: true, maxlength: 300, placeholder: 'Verfahrensgebühr' }),
+      feld('Satz', 'satz', { inputmode: 'decimal', required: true, placeholder: '1,3', size: 4 }),
+      feld('Gegenstandswert in €', 'wert', { type: 'number', min: 0.01, step: 0.01, required: true })],
+  }[art];
+  const zeile = h('div', { class: 'zeile posten', 'data-art': art }, felder,
+    knopf('Entfernen', () => zeile.remove()));
+  return zeile;
+}
+
+const postenLesen = form => [...form.querySelectorAll('.posten')].map(z => Object.fromEntries(
+  [['art', z.dataset.art], ...[...z.querySelectorAll('[name]')].map(x => [x.name, x.value])]));
+
+function erstellen(url, alle, neu) {
+  const vorschuesse = alle.filter(r => r.art === 'vorschuss' && r.zahlstatus === 'bezahlt'
+    && !r.storniert_durch && !r.angerechnet_in);
+  const liste = h('div', {});
+  const nurRechnung = h('div', {},
+    h('div', { class: 'zeile' }, feld('Freigegebene Zeiten übernehmen', 'zeiten', { type: 'checkbox', checked: true }),
+      feld('Stundensatz netto in € (leer = aus den Einstellungen)', 'stundensatz',
+        { inputmode: 'decimal', placeholder: 'z. B. 180,00' })),
+    vorschuesse.length > 0 && h('fieldset', {}, h('legend', {}, 'Bezahlte Vorschüsse anrechnen (Schlussrechnung)'),
+      vorschuesse.map(v => feld(`${v.nummer} vom ${datum(v.datum)}: ${euro(v.brutto)} brutto`, `v${v.id}`,
+        { type: 'checkbox', 'data-id': v.id }))));
+  const knopfVorschuss = knopf('Vorschussbetrag hinzufügen', () => liste.append(posten('vorschuss')));
+  knopfVorschuss.hidden = true;
+  const art = feld('Art', 'art', { optionen: [['rechnung', 'Rechnung'], ['vorschuss', 'Vorschussrechnung (§ 9 RVG)']],
+    onchange: e => {
+      const vorschuss = e.target.value === 'vorschuss';
+      nurRechnung.hidden = vorschuss;
+      knopfVorschuss.hidden = !vorschuss;
+    } });
+  return formular({}, async (d, form) => {
+    const vorschuss = d.art === 'vorschuss';
+    const body = { art: d.art, zeiten: !vorschuss && d.zeiten, stundensatz: d.stundensatz, pauschale: d.pauschale,
+      positionen: postenLesen(form),
+      vorschuesse: vorschuss ? [] : [...form.querySelectorAll('[data-id]')].filter(x => x.checked).map(x => Number(x.dataset.id)) };
+    if (!await frage(vorschuss ? 'Vorschussrechnung erstellen' : 'Rechnung erstellen',
+      (body.zeiten ? 'Mit allen freigegebenen, noch nicht berechneten Zeiten.\n' : '')
+      + 'Die Rechnung lässt sich danach nicht ändern oder löschen, nur stornieren.',
+      'Erstellen', 'haupt')) return;
+    const r = await senden(url('rechnungen'), body);
+    melde(r.kosit?.status === 'abgelehnt' ? `Rechnung ${r.nummer} erstellt, aber die E-Rechnung wurde abgelehnt`
+      : `Rechnung ${r.nummer} erstellt`, r.kosit?.status === 'abgelehnt');
+    await neu();
+  }, art, nurRechnung,
+  h('datalist', { id: 'auslagen' }, AUSLAGEN.map(t => h('option', { value: t }))),
+  liste,
+  h('div', { class: 'knoepfe' }, knopf('Auslage hinzufügen', () => liste.append(posten('auslage'))),
+    knopf('RVG-Gebühr hinzufügen', () => liste.append(posten('rvg'))), knopfVorschuss),
+  feld('Pauschale Nr. 7002 VV RVG (20 % der RVG-Gebühren dieser Rechnung, höchstens 20 €)', 'pauschale',
+    { type: 'checkbox' }),
+  h('p', { class: 'leise' }, 'Die Pauschale wird nur aus den RVG-Gebühren berechnet, nicht aus dem Zeithonorar '
+    + '(dort gilt die Vergütungsvereinbarung). Auslagen sind umsatzsteuerpflichtig wie die Rechnung. '
+    + 'Durchlaufende Posten (z. B. verauslagte Gerichtskosten) bitte nicht hier abrechnen. '
+    + 'Die steuerliche und berufsrechtliche Prüfung bleibt bei Ihnen.'),
+  h('button', { type: 'submit', class: 'haupt' }, 'Rechnung erstellen'));
+}
+
 function rechnungen({ url, lesen }, setzeNeu) {
   return bereich(async neu => {
     setzeNeu(neu);
@@ -57,21 +127,23 @@ function rechnungen({ url, lesen }, setzeNeu) {
       await senden(url('rechnungen', r.id, 'zahlung') + '?status=' + status);
       await neu();
     });
+    const storno = r => knopf('Stornieren', async () => {
+      const bezahlt = r.zahlstatus === 'bezahlt' ? '\nDie Rechnung ist bezahlt: Rückzahlung selbst veranlassen.' : '';
+      if (!await frage('Rechnung stornieren', `Zu ${r.nummer} wird eine Stornorechnung mit neuer Nummer erstellt. `
+        + `Das Original bleibt erhalten, seine Zeiten werden wieder frei.${bezahlt}`, 'Stornieren')) return;
+      const s = await senden(url('rechnungen', r.id, 'storno'));
+      melde(s.warnung || `Stornorechnung ${s.nummer} erstellt`, !!s.warnung);
+      await neu();
+    }, 'gefahr');
+    const status = r => r.art === 'storno' ? `Storno zu ${r.storno_zu}`
+      : r.storniert_durch ? `Storniert durch ${r.storniert_durch}`
+        : [ZAHLUNG[r.zahlstatus] || 'Offen', r.gezahlt_am && ` (${datum(r.gezahlt_am)})`,
+          r.angerechnet_in && `, angerechnet in ${r.angerechnet_in}`];
     return karte('Rechnungen',
-      istAdmin() && formular({ class: 'zeile' }, async d => {
-        if (!await frage('Rechnung erstellen', 'Aus allen freigegebenen, noch nicht berechneten Zeiten.\n'
-          + 'Die Rechnung lässt sich danach nicht ändern oder löschen. Storno gibt es noch nicht.',
-        'Rechnung erstellen', 'haupt')) return;
-        const r = await senden(url('rechnungen'), { stundensatz: d.stundensatz });
-        melde(r.kosit?.status === 'abgelehnt' ? `Rechnung ${r.nummer} erstellt, aber die E-Rechnung wurde abgelehnt`
-          : `Rechnung ${r.nummer} erstellt`, r.kosit?.status === 'abgelehnt');
-        await neu();
-      }, feld('Stundensatz netto in € (leer = aus den Einstellungen)', 'stundensatz',
-        { inputmode: 'decimal', placeholder: 'z. B. 180,00' }),
-      h('button', { type: 'submit', class: 'haupt' }, 'Rechnung erstellen')),
-      tabelle(['Nummer', 'Datum', 'Netto', 'Status', 'E-Rechnung', ''], alle.map(r => [
-        h('strong', {}, r.nummer), datum(r.datum), euro(r.betrag),
-        [ZAHLUNG[r.zahlstatus] || 'Offen', r.gezahlt_am && ` (${datum(r.gezahlt_am)})`],
+      istAdmin() && erstellen(url, alle, neu),
+      tabelle(['Nummer', 'Art', 'Datum', 'Netto', 'Status', 'E-Rechnung', ''], alle.map(r => [
+        h('strong', {}, r.nummer), ART[r.art] || 'Rechnung', datum(r.datum),
+        euro(r.art === 'storno' ? -r.betrag : r.betrag), status(r),
         kosit(r.kosit),
         h('div', { class: 'knoepfe' },
           h('a', { class: 'knopf', href: url('rechnungen', r.id, 'druck'), target: '_blank', rel: 'noopener' }, 'Drucken'),
@@ -85,7 +157,9 @@ function rechnungen({ url, lesen }, setzeNeu) {
             h('a', { href: ziel, download: name }).click();
             setTimeout(() => URL.revokeObjectURL(ziel), 10000);
           }),
-          istAdmin() && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen')).map(s => zahlung(r, s)))]),
+          istAdmin() && r.art !== 'storno' && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
+            .map(s => zahlung(r, s)),
+          istAdmin() && r.art !== 'storno' && !r.storniert_durch && storno(r))]),
       'Noch keine Rechnungen.'));
   });
 }

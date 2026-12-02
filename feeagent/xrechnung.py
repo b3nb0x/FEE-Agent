@@ -1,10 +1,19 @@
 """FEE-Agent xrechnung – Rechnungsdaten und XRechnung 3.0 (CII, EN 16931).
 
-shortcut: nur deutsche Kanzlei und deutsche Empfänger, nur Zeithonorar, 19 %
-USt oder Kleinunternehmer (§ 19 UStG). Ausland, Reverse Charge, Auslagen,
-Vorschüsse, Storno und andere Steuersätze erst nach steuerlicher Klärung.
-Jede Datei prüft kosit.py mit dem KoSIT-Validator, sofern eingerichtet. Die
-steuerliche Richtigkeit prüft auch der Validator nicht.
+Rechnungsarten: Rechnung (380), Vorschussrechnung nach § 9 RVG (386, Anzahlungsrechnung;
+KoSIT akzeptiert, Warnung BR-DE-17, 326 = Teilrechnung passt nicht zum Vorschuss) und Stornorechnung (381, Verweis auf das
+Original, gleiche Positionen und Beträge).
+Positionen: Zeithonorar, Auslagen (netto, steuerpflichtig wie die Rechnung), RVG-Gebühren
+(Betrag aus rvg.py, Satz und Gegenstandswert auf der Rechnung) und Pauschale Nr. 7002 VV
+RVG (20 % der RVG-Gebühren dieser Rechnung, höchstens 20 €). Eine Schlussrechnung weist
+die volle Steuer aus und zieht bezahlte Vorschüsse brutto ab (TotalPrepaidAmount, BT-113).
+
+shortcut: nur deutsche Kanzlei und deutsche Empfänger, 19 % USt oder Kleinunternehmer
+(§ 19 UStG). Ausland, Reverse Charge, andere Steuersätze und durchlaufende Posten (z. B.
+verauslagte Gerichtskosten) erst nach steuerlicher Klärung.
+Jede Datei prüft kosit.py mit dem KoSIT-Validator, sofern eingerichtet. Die steuerliche
+und berufsrechtliche Richtigkeit prüft auch der Validator nicht: das bleibt beim Anwalt
+bzw. Steuerberater.
 """
 import re
 from datetime import date, timedelta
@@ -16,6 +25,10 @@ KANZLEI = {"name": "Kanzleiname", "strasse": "Straße", "plz": "PLZ", "ort": "Or
            "email": "E-Mail", "iban": "IBAN"}
 EMPFAENGER = {"name": "Name", "strasse": "Straße", "plz": "PLZ", "ort": "Ort"}
 KLEIN = "Steuerfrei nach § 19 UStG (Kleinunternehmer)"
+TYP = {"rechnung": 380, "vorschuss": 386, "storno": 381}
+TITEL = {"rechnung": "Rechnung", "vorschuss": "Vorschussrechnung (§ 9 RVG)",
+         "storno": "Stornorechnung"}
+PAUSCHALE = "Pauschale für Post- und Telekommunikationsentgelte"
 
 
 def _cent(d: Decimal) -> Decimal:
@@ -50,18 +63,60 @@ def fehler(kanzlei: dict, empfaenger: dict) -> list:
     return out
 
 
-def berechnen(kanzlei: dict, empfaenger: dict, zeiten: list, satz: float,
-              heute: date) -> dict:
-    """Unveränderliche Rechnungsdaten. Summe = Summe der gerundeten Positionen."""
+def euro(x) -> str:
+    return f"{x:,.2f} €".translate(str.maketrans(",.", ".,"))
+
+
+def _summe(werte) -> Decimal:
+    return sum((Decimal(str(w)) for w in werte), Decimal(0))
+
+
+def berechnen(kanzlei: dict, empfaenger: dict, zeiten: list, satz: float, heute: date,
+              extra: list = (), pauschale: bool = False, vorschuesse: list = (),
+              art: str = "rechnung") -> dict:
+    """Unveränderliche Rechnungsdaten. Summe = Summe der gerundeten Positionen.
+
+    extra: Auslagen/RVG-Gebühren/Vorschussbeträge, schon mit gerundetem Betrag.
+    vorschuesse: angerechnete Vorschussrechnungen (nummer, datum, netto, ust, brutto).
+    """
     preis = Decimal(str(satz))
-    positionen = [{**z, "betrag": float(_cent(preis * z["minuten"] / 60))} for z in zeiten]
-    netto = sum((Decimal(str(p["betrag"])) for p in positionen), Decimal(0))
+    positionen = [{**z, "art": "zeit", "betrag": float(_cent(preis * z["minuten"] / 60))}
+                  for z in zeiten] + list(extra)
+    if pauschale:  # Nr. 7002 VV RVG: nur aus den Gebühren, nicht aus dem Zeithonorar
+        gebuehren = _summe(p["betrag"] for p in positionen if p["art"] == "rvg")
+        if not gebuehren:
+            raise ValueError("Die Pauschale Nr. 7002 VV RVG braucht mindestens eine RVG-Gebühr")
+        positionen.append({"art": "pauschale", "vv": "7002", "text": PAUSCHALE,
+                           "betrag": float(min(_cent(gebuehren / 5), Decimal(20)))})
+    netto = _summe(p["betrag"] for p in positionen)
     ust = _cent(netto * Decimal("0.19")) if kanzlei["steuer"] == "19" else Decimal(0)
+    vorab = _summe(v["brutto"] for v in vorschuesse)
+    if vorab > netto + ust:
+        raise ValueError("Die Vorschüsse sind höher als der Rechnungsbetrag")
     tage = sorted(z["datum"] for z in zeiten)
-    return {"kanzlei": kanzlei, "empfaenger": empfaenger, "positionen": positionen,
-            "netto": float(netto), "ust": float(ust), "brutto": float(netto + ust),
-            "von": tage[0], "bis": tage[-1],
-            "faellig": (heute + timedelta(days=int(kanzlei["zahlungsziel"]))).isoformat()}
+    d = {"art": art, "kanzlei": kanzlei, "empfaenger": empfaenger, "positionen": positionen,
+         "netto": float(netto), "ust": float(ust), "brutto": float(netto + ust),
+         "von": tage[0] if tage else None, "bis": tage[-1] if tage else None,
+         "faellig": (heute + timedelta(days=int(kanzlei["zahlungsziel"]))).isoformat()}
+    if vorschuesse:
+        d.update(vorschuesse=list(vorschuesse), vorschuss_summe=float(vorab),
+                 zahlbetrag=float(netto + ust - vorab))
+    return d
+
+
+def bezeichnung(p: dict) -> str:
+    """Leistungstext einer Position, bei RVG mit VV-Nummer (§ 10 Abs. 2 RVG)."""
+    if p.get("vv"):
+        return f"Nr. {p['vv']} VV RVG: {p['text']}"
+    return p["text"]
+
+
+def rvg_angaben(p: dict) -> str:
+    """Gebührensatz und Gegenstandswert (§ 10 Abs. 2 RVG), sonst leer."""
+    if p.get("art") != "rvg":
+        return ""
+    satz = f"{p['satz']:g}".replace(".", ",")
+    return f"Gebührensatz {satz}, Gegenstandswert {euro(p['wert'])}"
 
 
 def _e(tag: str, inhalt, attr: str = "") -> str:
@@ -80,6 +135,42 @@ def _adresse(d: dict) -> str:
             + _e("URIID", d["email"], ' schemeID="EM"') + "</ram:URIUniversalCommunication>")
 
 
+def _produkt_menge(p: dict, stundensatz) -> str:
+    """Produkt, Preis und Menge einer Position."""
+    if p.get("art", "zeit") == "zeit":
+        name, preis, menge = p["datum"] + ": " + p["text"], stundensatz, p["minuten"]
+        # Preis je 60 Minuten: exakt, anders als z. B. 0,1667 Stunden
+        basis, einheit = _e("BasisQuantity", 60, ' unitCode="MIN"'), "MIN"
+    else:
+        name, preis, menge, basis, einheit = bezeichnung(p), f"{p['betrag']:.2f}", 1, "", "C62"
+    angaben = rvg_angaben(p)
+    return (f"<ram:SpecifiedTradeProduct>{_e('Name', name)}"
+            + (_e("Description", angaben) if angaben else "") + "</ram:SpecifiedTradeProduct>"
+            "<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice>"
+            + _e("ChargeAmount", preis) + basis
+            + "</ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>"
+            "<ram:SpecifiedLineTradeDelivery>"
+            + _e("BilledQuantity", menge, f' unitCode="{einheit}"')
+            + "</ram:SpecifiedLineTradeDelivery>")
+
+
+def _lieferung(r: dict) -> str:
+    """Ohne Zeiten: Leistungsdatum = Rechnungsdatum (nicht bei Vorschuss, Leistung folgt)."""
+    d = r["daten"]
+    if d["von"] or d.get("art", "rechnung") != "rechnung":
+        return "<ram:ApplicableHeaderTradeDelivery/>"
+    return ("<ram:ApplicableHeaderTradeDelivery><ram:ActualDeliverySupplyChainEvent>"
+            f"<ram:OccurrenceDateTime>{_tag(r['datum'])}</ram:OccurrenceDateTime>"
+            "</ram:ActualDeliverySupplyChainEvent></ram:ApplicableHeaderTradeDelivery>")
+
+
+def _bezuege(d: dict) -> list:
+    """Vorausgehende Rechnungen (BT-25/26): Original beim Storno, sonst Vorschüsse."""
+    if d.get("storno"):
+        return [d["storno"]]
+    return d.get("vorschuesse", [])
+
+
 def xml(r: dict) -> str:
     """XRechnung 3.0 aus einer gespeicherten Rechnung (mit r["daten"])."""
     d = r["daten"]
@@ -90,13 +181,8 @@ def xml(r: dict) -> str:
     zeilen = "".join(
         "<ram:IncludedSupplyChainTradeLineItem>"
         f"<ram:AssociatedDocumentLineDocument>{_e('LineID', i)}</ram:AssociatedDocumentLineDocument>"
-        f"<ram:SpecifiedTradeProduct>{_e('Name', p['datum'] + ': ' + p['text'])}</ram:SpecifiedTradeProduct>"
-        "<ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice>"
-        # Preis je 60 Minuten: exakt, anders als z. B. 0,1667 Stunden
-        + _e("ChargeAmount", r["stundensatz"]) + _e("BasisQuantity", 60, ' unitCode="MIN"')
-        + "</ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>"
-        f"<ram:SpecifiedLineTradeDelivery>{_e('BilledQuantity', p['minuten'], ' unitCode=' + chr(34) + 'MIN' + chr(34))}"
-        "</ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement>"
+        + _produkt_menge(p, r["stundensatz"]) +
+        "<ram:SpecifiedLineTradeSettlement>"
         f"<ram:ApplicableTradeTax>{_e('TypeCode', 'VAT')}{steuerart}</ram:ApplicableTradeTax>"
         "<ram:SpecifiedTradeSettlementLineMonetarySummation>"
         + _e("LineTotalAmount", f"{p['betrag']:.2f}")
@@ -112,6 +198,7 @@ def xml(r: dict) -> str:
         '<rsm:CrossIndustryInvoice'
         ' xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"'
         ' xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"'
+        ' xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"'
         ' xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">'
         "<rsm:ExchangedDocumentContext><ram:BusinessProcessSpecifiedDocumentContextParameter>"
         + _e("ID", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0")
@@ -119,7 +206,7 @@ def xml(r: dict) -> str:
         "<ram:GuidelineSpecifiedDocumentContextParameter>"
         + _e("ID", "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0")
         + "</ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>"
-        f"<rsm:ExchangedDocument>{_e('ID', r['nummer'])}{_e('TypeCode', 380)}"
+        f"<rsm:ExchangedDocument>{_e('ID', r['nummer'])}{_e('TypeCode', TYP[d.get('art', 'rechnung')])}"
         f"<ram:IssueDateTime>{_tag(r['datum'])}</ram:IssueDateTime></rsm:ExchangedDocument>"
         f"<rsm:SupplyChainTradeTransaction>{zeilen}<ram:ApplicableHeaderTradeAgreement>"
         + _e("BuyerReference", e.get("referenz") or r["nummer"])
@@ -131,8 +218,8 @@ def xml(r: dict) -> str:
         "</ram:EmailURIUniversalCommunication></ram:DefinedTradeContact>"
         f"{_adresse(k)}{register}</ram:SellerTradeParty>"
         f"<ram:BuyerTradeParty>{_e('Name', e['name'])}{_adresse(e)}</ram:BuyerTradeParty>"
-        "</ram:ApplicableHeaderTradeAgreement><ram:ApplicableHeaderTradeDelivery/>"
-        "<ram:ApplicableHeaderTradeSettlement>"
+        "</ram:ApplicableHeaderTradeAgreement>" + _lieferung(r)
+        + "<ram:ApplicableHeaderTradeSettlement>"
         + _e("PaymentReference", r["nummer"]) + _e("InvoiceCurrencyCode", "EUR")
         + f"<ram:SpecifiedTradeSettlementPaymentMeans>{_e('TypeCode', 58)}"
         f"<ram:PayeePartyCreditorFinancialAccount>{_e('IBANID', k['iban'])}"
@@ -140,8 +227,9 @@ def xml(r: dict) -> str:
         "<ram:ApplicableTradeTax>" + _e("CalculatedAmount", f"{d['ust']:.2f}")
         + _e("TypeCode", "VAT") + ("" if regel else _e("ExemptionReason", KLEIN))
         + _e("BasisAmount", f"{d['netto']:.2f}") + steuerart + "</ram:ApplicableTradeTax>"
-        f"<ram:BillingSpecifiedPeriod><ram:StartDateTime>{_tag(d['von'])}</ram:StartDateTime>"
-        f"<ram:EndDateTime>{_tag(d['bis'])}</ram:EndDateTime></ram:BillingSpecifiedPeriod>"
+        + (f"<ram:BillingSpecifiedPeriod><ram:StartDateTime>{_tag(d['von'])}</ram:StartDateTime>"
+           f"<ram:EndDateTime>{_tag(d['bis'])}</ram:EndDateTime></ram:BillingSpecifiedPeriod>"
+           if d["von"] else "") +
         f"<ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime>{_tag(d['faellig'])}"
         "</ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>"
         "<ram:SpecifiedTradeSettlementHeaderMonetarySummation>"
@@ -149,7 +237,13 @@ def xml(r: dict) -> str:
         + _e("TaxBasisTotalAmount", f"{d['netto']:.2f}")
         + _e("TaxTotalAmount", f"{d['ust']:.2f}", ' currencyID="EUR"')
         + _e("GrandTotalAmount", f"{d['brutto']:.2f}")
-        + _e("DuePayableAmount", f"{d['brutto']:.2f}")
+        + (_e("TotalPrepaidAmount", f"{d['vorschuss_summe']:.2f}") if d.get("vorschuesse") else "")
+        + _e("DuePayableAmount", f"{d.get('zahlbetrag', d['brutto']):.2f}")
         + "</ram:SpecifiedTradeSettlementHeaderMonetarySummation>"
+        + "".join("<ram:InvoiceReferencedDocument>" + _e("IssuerAssignedID", b["nummer"])
+                  + "<ram:FormattedIssueDateTime><qdt:DateTimeString format=\"102\">"
+                  + b["datum"].replace("-", "") + "</qdt:DateTimeString>"
+                  "</ram:FormattedIssueDateTime></ram:InvoiceReferencedDocument>"
+                  for b in _bezuege(d)) +
         "</ram:ApplicableHeaderTradeSettlement></rsm:SupplyChainTradeTransaction>"
         "</rsm:CrossIndustryInvoice>")

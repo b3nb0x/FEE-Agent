@@ -165,9 +165,35 @@ Apache License 2.0 (siehe `LICENSE`)
   Urteilsdatenbanken. Jede Fundstelle selbst prüfen.
 - **Kollisionsprüfung** vergleicht nur eingetragene Kontakte (Mandant/Gegner).
 - **Rechnungen:** Pflichtangaben vorher unter „Verwaltung" (Kanzlei) und im
-  Mandat (Empfänger) speichern. Sie werden in der Rechnung festgeschrieben. Nur
-  Deutschland, Zeithonorar, 19 % USt. oder § 19 UStG. Storno, Auslagen, Vorschüsse
-  und Auslandsfälle fehlen. Steuerlich und nach § 10 RVG prüfen lassen.
+  Mandat (Empfänger) speichern. Sie werden in der Rechnung festgeschrieben. Nur Admins
+  erstellen und stornieren, alles steht im Protokoll. Möglich sind:
+  - **Positionen:** freigegebene Zeiten (Zeithonorar), Auslagen (Text und Nettobetrag,
+    umsatzsteuerpflichtig wie die Rechnung, z. B. Nr. 7000, 7003–7005 VV RVG),
+    RVG-Gebühren (VV-Nummer, Bezeichnung, Satz, Gegenstandswert; den Betrag rechnet der
+    Server nach § 13 RVG, Satz und Gegenstandswert stehen auf der Rechnung) und die
+    Pauschale Nr. 7002 VV RVG (20 % der RVG-Gebühren dieser Rechnung, höchstens 20 €; nie
+    aus dem Zeithonorar). Rundung je Position kaufmännisch auf Cent, Summen aus den
+    gerundeten Positionen.
+  - **Vorschussrechnung (§ 9 RVG):** Text und Nettobetrag oder RVG-Positionen, in der
+    XRechnung Typ 386 (Anzahlungsrechnung). Der KoSIT-Validator akzeptiert 386, meldet aber
+    die Warnung BR-DE-17 (XRechnung nennt 386 nicht unter den empfohlenen Codes); 326
+    (Teilrechnung) wäre warnungsfrei, beschreibt aber eine schon erbrachte Teilleistung und
+    passt deshalb nicht zum Vorschuss. Ist sie als bezahlt markiert, lässt sie sich in
+    einer späteren Rechnung desselben Falls einmal anrechnen (Schlussrechnung): volle
+    Umsatzsteuer auf die ganze Leistung, Vorschüsse brutto abgezogen (mit ihrer Steuer
+    genannt), in der XRechnung TotalPrepaidAmount und Verweis auf die Vorschussrechnung.
+  - **Storno:** neue Nummer aus demselben Nummernkreis, Typ 381, Verweis auf Nummer und Datum
+    des Originals, gleiche Positionen und Beträge (im Ausdruck negativ). Das Original bleibt
+    unverändert und gilt als „storniert", seine Zeiten werden für eine korrigierte Rechnung
+    wieder frei. Jede Rechnung nur einmal, ein Storno nie stornieren. Bei bezahlten Rechnungen
+    die Rückzahlung selbst veranlassen. Ein angerechneter Vorschuss wird erst frei, wenn die
+    Schlussrechnung storniert ist.
+
+  **Grenzen:** nur Deutschland, 19 % USt. oder § 19 UStG. Ausland, Reverse Charge, andere
+  Steuersätze und durchlaufende Posten (z. B. verauslagte Gerichtskosten, die steuerlich
+  eigens zu behandeln sind) fehlen bewusst. Ohne Zeiten nennt die Rechnung als Leistungsdatum
+  das Rechnungsdatum. **Die steuerliche und berufsrechtliche Prüfung (UStG, § 10 RVG) bleibt
+  beim Anwalt bzw. Steuerberater.**
 - **XRechnung und KoSIT-Prüfung:** Im Docker-Abbild prüft der offizielle
   [KoSIT-Validator](https://github.com/itplr-kosit/validator) 1.6.3 mit der Konfiguration
   XRechnung 3.0.2 (2026-08-31) jede neue Rechnung beim Erstellen. Das erste Ergebnis wird

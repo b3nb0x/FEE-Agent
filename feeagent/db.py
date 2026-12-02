@@ -381,39 +381,105 @@ def empfaenger_set(mandate: str, daten: dict) -> None:
                   (mandate, json.dumps(daten, ensure_ascii=False)))
 
 
-def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict,
-                       empfaenger: dict) -> dict | None:
-    """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten. Alle Angaben
-    werden mitgespeichert: spätere Stammdaten ändern alte Rechnungen nicht."""
+def _neue_nummer(c) -> str:
+    """Rechnungsnummern müssen kanzleiweit eindeutig sein, nicht je Mandat (ein Nummernkreis)."""
+    n = c.execute("SELECT COUNT(*) FROM rechnungen").fetchone()[0] + 1
+    while c.execute("SELECT 1 FROM rechnungen WHERE nummer=?", (
+            nummer := f"R{time.strftime('%Y%m%d')}-{n}",)).fetchone():
+        n += 1
+    return nummer
+
+
+def _vorschuesse(c, mandate: str, ids: list) -> list:
+    """Bezahlte, nicht stornierte, noch nicht angerechnete Vorschussrechnungen des Falls."""
+    out = []
+    for vid in dict.fromkeys(ids):
+        row = c.execute(
+            "SELECT nummer, datum, daten, art, zahlstatus,"
+            " EXISTS(SELECT 1 FROM rechnungen s WHERE s.storno_von=r.id),"
+            " EXISTS(SELECT 1 FROM anrechnungen a WHERE a.vorschuss_id=r.id)"
+            " FROM rechnungen r WHERE id=? AND mandate=?", (vid, mandate)).fetchone()
+        if not row or row[3] != "vorschuss" or not row[2]:
+            raise ValueError("Vorschussrechnung nicht gefunden")
+        if row[4] != "bezahlt" or row[5] or row[6]:
+            raise ValueError(f"Vorschussrechnung {row[0]} ist nicht bezahlt, storniert "
+                             "oder schon angerechnet")
+        d = json.loads(row[2])
+        out.append({"id": vid, "nummer": row[0], "datum": row[1], "netto": d["netto"],
+                    "ust": d["ust"], "brutto": d["brutto"]})
+    return out
+
+
+def rechnung_erstellen(mandate: str, stundensatz: float, kanzlei: dict, empfaenger: dict,
+                       art: str = "rechnung", mit_zeiten: bool = True, extra: list = (),
+                       pauschale: bool = False, vorschuss_ids: list = ()) -> dict | None:
+    """Rechnung aus abgerechneten, noch nicht fakturierten Zeiten und weiteren Positionen.
+    Alle Angaben werden mitgespeichert: spätere Stammdaten ändern alte Rechnungen nicht.
+    None = keine Positionen. ValueError = Eingabe passt nicht (Text für den Nutzer)."""
     from . import xrechnung
     with conn() as c:
         c.execute("BEGIN IMMEDIATE")  # keine Doppelabrechnung bei Parallelaufruf
         rows = c.execute("SELECT id, minuten, text, datum FROM zeiten "
                          "WHERE mandate=? AND abgerechnet=1 AND rechnung_id IS NULL "
                          "ORDER BY datum, id",
-                         (mandate,)).fetchall()
-        if not rows:
+                         (mandate,)).fetchall() if mit_zeiten else []
+        if not rows and not extra:
             return None
-        # Rechnungsnummern müssen kanzleiweit eindeutig sein, nicht je Mandat
-        n = c.execute("SELECT COUNT(*) FROM rechnungen").fetchone()[0] + 1
-        while c.execute("SELECT 1 FROM rechnungen WHERE nummer=?", (
-                nummer := f"R{time.strftime('%Y%m%d')}-{n}",)).fetchone():
-            n += 1
-        summe_min = sum(r[1] for r in rows)
+        if rows and stundensatz <= 0:
+            raise ValueError("Erst einen Stundensatz eingeben oder in den Einstellungen festlegen")
+        vorschuesse = _vorschuesse(c, mandate, vorschuss_ids)
         daten = xrechnung.berechnen(
             kanzlei, empfaenger,
             [{"datum": r[3], "minuten": r[1], "text": r[2]} for r in rows],
-            stundensatz, date.today())
-        betrag = daten["netto"]
+            stundensatz, date.today(), extra, pauschale,
+            [{k: v[k] for k in ("nummer", "datum", "netto", "ust", "brutto")} for v in vorschuesse],
+            art)
         cur = c.execute("INSERT INTO rechnungen(mandate,nummer,datum,stundensatz,"
-                        "summe_min,betrag,daten) VALUES(?,?,?,?,?,?,?)",
-                        (mandate, nummer, time.strftime("%Y-%m-%d"),
-                         stundensatz, summe_min, betrag,
-                         json.dumps(daten, ensure_ascii=False)))
+                        "summe_min,betrag,daten,art) VALUES(?,?,?,?,?,?,?,?)",
+                        (mandate, _neue_nummer(c), time.strftime("%Y-%m-%d"),
+                         stundensatz if rows else 0, sum(r[1] for r in rows), daten["netto"],
+                         json.dumps(daten, ensure_ascii=False), art))
         rid = cur.lastrowid
         c.executemany("UPDATE zeiten SET rechnung_id=? WHERE id=?",
                       [(rid, r[0]) for r in rows])
+        c.executemany("INSERT INTO anrechnungen(vorschuss_id,schluss_id,mandate) VALUES(?,?,?)",
+                      [(v["id"], rid, mandate) for v in vorschuesse])
     return rechnung(rid, mandate)
+
+
+def rechnung_stornieren(rid: int, mandate: str) -> dict:
+    """Stornorechnung mit neuer Nummer, gleichen Positionen und Beträgen. Das Original bleibt
+    unverändert (Verweis steht im Storno), seine Zeiten werden wieder frei, angerechnete
+    Vorschüsse ebenfalls. ValueError = nicht erlaubt (Text für den Nutzer)."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT nummer, datum, stundensatz, summe_min, betrag, daten, COALESCE(art,'rechnung'),"
+            " EXISTS(SELECT 1 FROM rechnungen s WHERE s.storno_von=r.id),"
+            " (SELECT b.nummer FROM anrechnungen a JOIN rechnungen b ON b.id=a.schluss_id"
+            "  WHERE a.vorschuss_id=r.id)"
+            " FROM rechnungen r WHERE id=? AND mandate=?", (rid, mandate)).fetchone()
+        if not row:
+            raise LookupError("Rechnung nicht gefunden")
+        nummer, datum_, satz, minuten, betrag, daten, art, storniert, schluss = row
+        if not daten:
+            raise ValueError("Alte Rechnung ohne Pflichtangaben: kein Storno möglich")
+        if art == "storno":
+            raise ValueError("Eine Stornorechnung lässt sich nicht stornieren")
+        if storniert:
+            raise ValueError(f"Rechnung {nummer} ist schon storniert")
+        if schluss:
+            raise ValueError(f"Vorschuss ist in der Schlussrechnung {schluss} angerechnet: "
+                             "erst die Schlussrechnung stornieren")
+        d = {**json.loads(daten), "art": "storno", "storno": {"nummer": nummer, "datum": datum_}}
+        cur = c.execute("INSERT INTO rechnungen(mandate,nummer,datum,stundensatz,summe_min,"
+                        "betrag,daten,art,storno_von) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (mandate, _neue_nummer(c), time.strftime("%Y-%m-%d"), satz, minuten,
+                         betrag, json.dumps(d, ensure_ascii=False), "storno", rid))
+        c.execute("UPDATE zeiten SET rechnung_id=NULL WHERE rechnung_id=? AND mandate=?",
+                  (rid, mandate))
+        c.execute("DELETE FROM anrechnungen WHERE schluss_id=?", (rid,))
+    return rechnung(cur.lastrowid, mandate)
 
 
 def rechnung_kosit(rid: int, ergebnis: dict) -> None:
@@ -423,31 +489,39 @@ def rechnung_kosit(rid: int, ergebnis: dict) -> None:
                   (json.dumps(ergebnis, ensure_ascii=False), rid))
 
 
+# Art, Storno-Verknüpfung (beide Richtungen) und Anrechnung jeder Rechnung
+_SPALTEN = ("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,"
+            "kosit,COALESCE(art,'rechnung'),"
+            "(SELECT o.nummer FROM rechnungen o WHERE o.id=r.storno_von),"
+            "(SELECT s.nummer FROM rechnungen s WHERE s.storno_von=r.id),"
+            "(SELECT b.nummer FROM anrechnungen a JOIN rechnungen b ON b.id=a.schluss_id"
+            " WHERE a.vorschuss_id=r.id),daten FROM rechnungen r ")
+
+
+def _rechnung_kopf(row) -> dict:
+    return {**dict(zip(("id", "mandate", "nummer", "datum", "stundensatz", "summe_min", "betrag"),
+                       row[:7])),
+            "zahlstatus": row[7] or "offen", "gezahlt_am": row[8] or "",
+            "kosit": json.loads(row[9]) if row[9] else None, "art": row[10],
+            "storno_zu": row[11], "storniert_durch": row[12], "angerechnet_in": row[13]}
+
+
 def rechnungen(mandate: str) -> list:
     with conn() as c:
-        return [{**dict(zip(("id", "mandate", "nummer", "datum", "stundensatz",
-                             "summe_min", "betrag", "zahlstatus", "gezahlt_am"), row[:9])),
-                 "kosit": json.loads(row[9]) if row[9] else None}
-                for row in c.execute(
-                    "SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,"
-                    "kosit FROM rechnungen WHERE mandate=? ORDER BY id DESC", (mandate,))]
+        return [{**_rechnung_kopf(row),
+                 "brutto": json.loads(row[14])["brutto"] if row[14] else row[6]}
+                for row in c.execute(_SPALTEN + "WHERE mandate=? ORDER BY id DESC", (mandate,))]
 
 
 def rechnung(rid: int, mandate: str) -> dict | None:
     """Rechnung mit Positionen (die zugehörigen Zeiten)."""
     with conn() as c:
-        row = c.execute("SELECT id,mandate,nummer,datum,stundensatz,summe_min,betrag,zahlstatus,gezahlt_am,daten,"
-                        "kosit FROM rechnungen WHERE id=? AND mandate=?",
-                        (rid, mandate)).fetchone()
+        row = c.execute(_SPALTEN + "WHERE id=? AND mandate=?", (rid, mandate)).fetchone()
         if not row:
             return None
         pos = c.execute("SELECT datum,minuten,text FROM zeiten "
                         "WHERE rechnung_id=? ORDER BY datum", (rid,)).fetchall()
-    return {"id": row[0], "mandate": row[1], "nummer": row[2], "datum": row[3],
-            "stundensatz": row[4], "summe_min": row[5], "betrag": row[6],
-            "zahlstatus": row[7] or "offen", "gezahlt_am": row[8] or "",
-            "daten": json.loads(row[9]) if row[9] else None,
-            "kosit": json.loads(row[10]) if row[10] else None,
+    return {**_rechnung_kopf(row), "daten": json.loads(row[14]) if row[14] else None,
             "positionen": [{"datum": p[0], "minuten": p[1], "text": p[2]} for p in pos]}
 
 
@@ -555,7 +629,7 @@ def meta_set(mandate: str, **felder) -> None:
 # Alle Tabellen mit Falldaten (Protokoll wird gesondert anonymisiert)
 FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
                  "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben",
-                 "unterschrift_codes", "unterschriften",
+                 "unterschrift_codes", "unterschriften", "anrechnungen",
                  "uebergaben")  # nach mandate_meta: Erst dessen Auslöser sichert die Löschaufträge
 
 
@@ -960,7 +1034,8 @@ def altdaten_entfernen(mandate: str) -> None:
     Ihre Kopien können die letzten sein. Der Abgleich meldet sie als nicht zugeordnet.
     """
     with conn() as c:
-        for t in ("ki_freigaben", "unterschrift_codes", "unterschriften", "uebergaben"):
+        for t in ("ki_freigaben", "unterschrift_codes", "unterschriften", "uebergaben",
+                  "anrechnungen"):
             c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
 
 

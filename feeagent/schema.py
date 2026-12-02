@@ -180,6 +180,10 @@ CREATE TRIGGER IF NOT EXISTS datenschutz_nicht_loeschen BEFORE DELETE ON datensc
 -- KoSIT-Prüfung eingehender XML-Rechnungen an die Kanzlei, je Datei das letzte Ergebnis (JSON)
 CREATE TABLE IF NOT EXISTS kanzleirechnung_pruefungen(
     datei TEXT PRIMARY KEY, ergebnis TEXT NOT NULL);
+-- Vorschussrechnung → Schlussrechnung, die sie anrechnet. Der Schlüssel erlaubt je Vorschuss
+-- nur eine Anrechnung. Das Storno der Schlussrechnung löscht die Zeile, der Vorschuss ist frei.
+CREATE TABLE IF NOT EXISTS anrechnungen(
+    vorschuss_id INTEGER PRIMARY KEY, schluss_id INTEGER NOT NULL, mandate TEXT NOT NULL);
 """
 
 # Nachträglich hinzugekommene Spalten: (Tabelle, Spalte, Typ)
@@ -196,6 +200,8 @@ SPALTEN = [
     ("analysen", "freigabe_id", "INTEGER"),  # NULL = lokal
     ("mandate_meta", "datenschutz_id", "INTEGER"),  # Hinweis, der bei der Online-Anfrage galt
     ("rechnungen", "kosit", "TEXT"),         # erstes KoSIT-Ergebnis (JSON), NULL = ungeprüft
+    ("rechnungen", "art", "TEXT DEFAULT 'rechnung'"),  # rechnung | vorschuss | storno
+    ("rechnungen", "storno_von", "INTEGER"),  # beim Storno: id des Originals (bleibt unverändert)
 ]
 
 # Braucht Spalten aus SPALTEN, steht deshalb nicht in TABELLEN
@@ -203,6 +209,12 @@ NACH_SPALTEN = """
 CREATE TRIGGER IF NOT EXISTS rechnung_kosit_unveraenderlich BEFORE UPDATE OF kosit ON rechnungen
     WHEN OLD.kosit IS NOT NULL
     BEGIN SELECT RAISE(ABORT, 'KoSIT-Ergebnisse sind unveränderlich'); END;
+-- Jede Rechnung nur einmal stornieren
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rechnung_storno ON rechnungen(storno_von)
+    WHERE storno_von IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS rechnung_art_unveraenderlich BEFORE UPDATE OF art, storno_von
+    ON rechnungen WHEN NEW.art IS NOT OLD.art OR NEW.storno_von IS NOT OLD.storno_von
+    BEGIN SELECT RAISE(ABORT, 'Rechnungsart und Storno-Verweis sind unveränderlich'); END;
 """
 
 

@@ -69,7 +69,11 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 | A1 | RVG-Gebühren nach § 13 RVG / Anlage 2 (Stand 2025) | test_regression |
 | A2 | Rechnungen mit festgeschriebenen Pflichtangaben und eindeutiger Nummer | test_runde3, test_regression |
 | A3 | XRechnung 3.0, beim Erstellen mit dem KoSIT-Validator geprüft (19 % und § 19 UStG bestehen). Erstes Ergebnis unveränderlich gespeichert; Dateiname und Anzeige nennen „geprüft", „abgelehnt" oder „ungeprüft" (ohne Validator). Prüft Form und Regeln, nicht die steuerliche Richtigkeit | test_kosit, test_regression |
-| A4 | Storno, Auslagen, Vorschüsse, Auslandsfälle | **nicht enthalten**, erst steuerlich klären |
+| A4 | Weitere Positionen: Auslagen (netto, steuerpflichtig wie die Rechnung), RVG-Gebühren (Betrag nur vom Server, Satz, Gegenstandswert und VV-Nummer auf der Rechnung, § 10 Abs. 2 RVG), Pauschale Nr. 7002 VV RVG (20 % nur der Gebühren, höchstens 20 €). Rundung je Position ROUND_HALF_UP, Summen aus gerundeten Positionen, BR-CO-Summen stimmen | test_rechnungsarten |
+| A5 | Vorschussrechnung (§ 9 RVG, Typ 386). Bezahlte Vorschüsse in einer Schlussrechnung desselben Falls einmal anrechnen: volle Steuer, Vorschüsse brutto abgezogen, TotalPrepaidAmount und Verweis | test_rechnungsarten |
+| A6 | Storno (Typ 381, neue Nummer, Verweis auf Original, gleiche Beträge); Original bleibt unverändert, Zeiten werden frei; nur einmal, kein Storno vom Storno; bezahlt: Warnung „Rückzahlung selbst veranlassen"; angerechneter Vorschuss erst nach Storno der Schlussrechnung. Nur Admins, im Protokoll | test_rechnungsarten |
+| A7 | Alle Rechnungsarten bestehen den KoSIT-Validator (19 % und § 19 UStG): Zeiten + Auslagen + RVG + Pauschale, Vorschuss, Schlussrechnung, Storno | test_rechnungsarten (echter Validator) |
+| A8 | Auslandsfälle, Reverse Charge, andere Steuersätze, durchlaufende Posten | **nicht enthalten**, erst steuerlich klären. Steuerliche und berufsrechtliche Prüfung bleibt beim Anwalt/Steuerberater |
 
 ## Sicherheit und Betrieb
 | Nr. | Anforderung | Nachweis |
