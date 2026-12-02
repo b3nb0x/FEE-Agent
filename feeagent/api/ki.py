@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from .. import analysen, db, freigabe, headroom
 from .. import graph as fee_graph
 from .. import memory as fee_memory
-from .gemeinsam import fall_ordner, nutzer, require_admin
+from .gemeinsam import fall_ordner, nutzer, originale, require_admin, volltext_datei
 
 router = APIRouter()
 
@@ -38,6 +38,38 @@ def analyse_starten(slug: str, a: Analyse, request: Request):
             raise HTTPException(409, "In diesem Fall läuft schon eine Analyse")
         aid, ziel = neu
         db.audit(nutzer(request), "ki-analyse", slug, f"{a.ziel}: {freigabe.host(ziel)}")
+    return {"id": aid}
+
+
+class Ziel(BaseModel):
+    ziel: Literal["lokal", "cloud"] = "lokal"
+    extern_ok: bool = False
+    freigabe_id: int | None = None
+
+
+@router.post("/api/mandates/{slug}/dokumente/{name}/ki-fristen", status_code=202)
+def ki_fristen(slug: str, name: str, z: Ziel, request: Request):
+    """Fristen mit KI suchen. Ergebnis: ungeprüfte Vorschläge unter Fristen (auftrag fristen)."""
+    if z.ziel == "cloud" and not z.extern_ok:
+        raise HTTPException(409, "Cloud-Modell: Übertragung der Mandatsdaten erst bestätigen")
+    with analysen.fall_sperre:
+        ordner = fall_ordner(slug)
+        f = originale(ordner).get(name)
+        if not f:
+            raise HTTPException(404, "Dokument nicht gefunden")
+        if f.suffix.lower() == ".xml":  # E-Rechnungen: Fristen nur nach dem Wort „Frist“ (D4)
+            raise HTTPException(400, "XML-Dateien sind von der KI-Fristsuche ausgenommen")
+        if not (text := volltext_datei(ordner, f)):
+            raise HTTPException(400, "Zu diesem Dokument gibt es keinen Text")
+        try:
+            neu = analysen.fristen_starten(ordner, name, text, z.ziel, nutzer(request),
+                                           z.freigabe_id)
+        except freigabe.Gesperrt as e:
+            raise HTTPException(409, str(e))
+        if neu is None:
+            raise HTTPException(409, "In diesem Fall läuft schon eine KI-Analyse")
+        aid, ziel = neu
+        db.audit(nutzer(request), "ki-fristen", slug, f"{name} → {z.ziel}: {freigabe.host(ziel)}")
     return {"id": aid}
 
 

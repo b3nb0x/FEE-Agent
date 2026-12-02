@@ -28,10 +28,11 @@ Fälle, 10 Seiten in Handybreite). Diese Prüfung läuft nicht automatisch mit.
 ## Fristen und Termine
 | Nr. | Anforderung | Nachweis |
 |---|---|---|
-| T1 | Fristende nach §§ 187, 188 BGB; § 193 BGB verschiebt bewusst nicht | test_regression |
-| T2 | Fristen aus Dokumenten erkennen und als ungeprüft (`auto:`) kennzeichnen | test_regression, test_runde2 |
+| T1 | Fristende nach §§ 187, 188 BGB. Gespeichert wird immer das frühere Datum; fällt es auf Samstag, Sonntag oder einen Feiertag am Ort, zeigt FEE-Agent den nächsten Werktag als Hinweis „nach § 193 BGB ggf. …" (Fall, Wiedervorlage, Kalenderdatei ohne Fristtext). Übernehmen nur ausdrücklich beim Bearbeiten. Feiertage selbst berechnet (Ostern nach dem gregorianischen Verfahren), je Bundesland aus der Verwaltung; ohne Bundesland nur bundesweite und eine Warnung; gemeindeweise Feiertage nur als Hinweis | test_regression, test_fristen |
+| T2 | Fristen aus Dokumenten erkennen und als ungeprüft (`auto:`) kennzeichnen; nie im Portal | test_regression, test_runde2 |
 | T3 | Anlegen, ändern (samt Vorfrist), erledigen, wieder öffnen; alles im Protokoll | test_runde2 |
-| T4 | Wiedervorlage über alle Fälle, Termine, Kalender-Export ohne Fristtexte | test_runde2 |
+| T4 | Wiedervorlage über alle Fälle, Termine, Kalender-Export ohne Fristtexte | test_runde2, test_fristen |
+| T5 | Fristen mit KI suchen, je Dokument und nur per Klick: Ziele und Freigaben wie K3, K7 bis K9. Das Modell liefert Zitat und Datum oder Dauer; FEE-Agent verwirft Zitate, die nicht wörtlich im Text stehen, und Daten, die nicht im Zitat stehen, und rechnet Dauern selbst. Ergebnis „auto: KI, ungeprüft", nie bestätigt, nie im Portal; Text höchstens 15.000 Zeichen, Zeitgrenze lokal 900 s, Cloud 180 s; XML ausgenommen (D4). Nach Abbruch oder Widerruf wird nichts gespeichert | test_fristen; echter Lauf mit lokaler KI (02.12.2026, Testgerät). **Offen:** Trefferquote kleiner Modelle |
 
 ## Dokumente und Schriftverkehr
 | Nr. | Anforderung | Nachweis |

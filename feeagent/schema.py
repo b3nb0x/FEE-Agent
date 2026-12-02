@@ -198,6 +198,7 @@ SPALTEN = [
     ("mandate_meta", "rechtsgebiet", "TEXT DEFAULT ''"),
     ("mandate_meta", "status", "TEXT DEFAULT ''"),
     ("analysen", "freigabe_id", "INTEGER"),  # NULL = lokal
+    ("analysen", "auftrag", "TEXT DEFAULT ''"),  # '' = Analyse, 'fristen' = Fristen mit KI suchen
     ("mandate_meta", "datenschutz_id", "INTEGER"),  # Hinweis, der bei der Online-Anfrage galt
     ("rechnungen", "kosit", "TEXT"),         # erstes KoSIT-Ergebnis (JSON), NULL = ungeprüft
     ("rechnungen", "art", "TEXT DEFAULT 'rechnung'"),  # rechnung | vorschuss | storno

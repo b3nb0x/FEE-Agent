@@ -82,7 +82,7 @@ async function modell({ lesen }) {
 }
 
 async function kanzlei({ lesen }, gespeichert) {
-  const k = await lesen('/api/kanzlei');
+  const [k, ort] = await Promise.all([lesen('/api/kanzlei'), lesen('/api/fristen/ort')]);
   return karte('Kanzlei und Rechnungen',
     h('p', { class: 'leise' }, 'Steuernummer oder USt-IdNr. ist Pflicht. Nur für deutsche Kanzleien und Empfänger. '
       + 'Die richtige Umsatzsteuer steuerlich klären.'),
@@ -93,7 +93,10 @@ async function kanzlei({ lesen }, gespeichert) {
     }, h('div', { class: 'zeile' }, KANZLEI.map(([n, t]) => feld(t, n, { value: k[n] })),
       feld('Zahlungsziel in Tagen', 'zahlungsziel', { type: 'number', min: 0, max: 365, value: k.zahlungsziel, required: true }),
       feld('Umsatzsteuer', 'steuer', { value: k.steuer, optionen: [['', 'Bitte wählen'],
-        ['19', '19 % Umsatzsteuer'], ['klein', 'Kleinunternehmer (§ 19 UStG)']] })),
+        ['19', '19 % Umsatzsteuer'], ['klein', 'Kleinunternehmer (§ 19 UStG)']] }),
+      feld('Bundesland (Feiertage für § 193 BGB)', 'bundesland', { value: k.bundesland,
+        optionen: [['', 'Nicht eingestellt: nur bundesweite Feiertage'], ...Object.entries(ort.laender)] })),
+    !k.bundesland && h('p', { class: 'warnung' }, ort.hinweis),
     h('button', { type: 'submit', class: 'haupt' }, 'Kanzleidaten speichern')));
 }
 

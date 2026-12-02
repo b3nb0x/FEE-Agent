@@ -1,6 +1,6 @@
 // Wiedervorlage und Termine über alle Fälle
 import { bereich, datum, frage, h, karte, knopf, pfad, rest, senden, tabelle } from '../kern.js';
-import { fristBearbeiten, termine } from './fall/fristen.js';
+import { fristBearbeiten, hinweis193, ortHinweis, termine } from './fall/fristen.js';
 
 export default async function fristen(ctx) {
   const liste = await bereich(async neu => {
@@ -12,7 +12,8 @@ export default async function fristen(ctx) {
         namen.has(f.mandate)
           ? h('a', { href: `#/fall/${encodeURIComponent(f.mandate)}/fristen` }, namen.get(f.mandate))
           : [f.mandate, h('div', { class: 'rot' }, 'Fall ist archiviert')],
-        [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen')],
+        [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen'),
+          hinweis193(f)],
         h('div', { class: 'knoepfe' },
           knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }),
           knopf('Erledigt', async () => {
@@ -24,8 +25,8 @@ export default async function fristen(ctx) {
   });
   return h('div', {}, h('h1', {}, 'Fristen und Termine'),
     h('p', { class: 'leise' }, 'Automatisch erkannte Fristen können falsch oder unvollständig sein.'),
-    liste, await termine({ ...ctx, slug: '' }),
-    karte('Kalender', h('p', { class: 'leise' }, 'Die Datei enthält Fallnamen und Termintitel, aber keine Fristtexte. '
+    await ortHinweis(ctx.lesen), liste, await termine({ ...ctx, slug: '' }),
+    karte('Kalender', h('p', { class: 'leise' }, 'Die Datei enthält Fallnamen, Termintitel und Hinweise nach § 193 BGB, aber keine Fristtexte. '
       + 'Sie ist eine Momentaufnahme. Nicht ungeprüft in einen Cloud-Kalender importieren.'),
     h('a', { class: 'knopf', href: '/api/kalender.ics', download: 'fee-agent.ics' }, 'Kalenderdatei herunterladen')));
 }

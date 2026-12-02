@@ -51,4 +51,11 @@ def test_js_syntax(datei):
 
 def test_analyse_startet_nie_automatisch():
     """Nur der KI-Bereich darf Analysen starten, nie Upload, Start oder Seitenwechsel."""
-    assert [p.name for p in JS if "'analysen'" in p.read_text(encoding="utf-8")] in ([], ["ki.js"])
+    # dokumente.js liest dort nur den Stand der KI-Fristsuche, die ein eigener Knopf startet
+    assert [p.name for p in JS if "'analysen'" in p.read_text(encoding="utf-8")] in (
+        [], ["ki.js"], ["dokumente.js", "ki.js"])
+    start = [p for p in JS if "'ki-fristen'" in p.read_text(encoding="utf-8")]
+    assert [p.name for p in start] == ["dokumente.js"]
+    text = start[0].read_text(encoding="utf-8")
+    assert text.count("kiFristen(") == 2 and "knopf('Fristen mit KI suchen', async () => {\n" \
+        "          await kiFristen(" in text

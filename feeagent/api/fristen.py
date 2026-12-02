@@ -5,7 +5,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import agent, db
+from .. import agent, db, feiertage
+from .. import fristen as fee_fristen
 from .gemeinsam import datum_ok, fall_ordner, nutzer
 
 router = APIRouter()
@@ -17,16 +18,35 @@ class Frist(BaseModel):
     vorfrist_tage: int = 0
 
 
+def mit_hinweis(liste: list) -> list:
+    """§ 193 BGB als Hinweis; das gespeicherte Datum bleibt (fristen.py)."""
+    land = db.kanzlei().get("bundesland", "")
+    for f in liste:
+        f["hinweis_193"] = None if f["text"].startswith("⏰ Vorfrist") else \
+            fee_fristen.hinweis_193(f["datum"], land)
+    return liste
+
+
 @router.get("/api/fristen")
 def alle_fristen_api():
     """Wiedervorlage: Fristen über alle Mandate, sortiert."""
-    return db.alle_fristen()
+    return mit_hinweis(db.alle_fristen())
+
+
+@router.get("/api/fristen/ort")
+def fristen_ort():
+    """Bundesland für Feiertage (§ 193 BGB) und was FEE-Agent nicht rechnen kann."""
+    land = db.kanzlei().get("bundesland", "")
+    return {"bundesland": land, "name": feiertage.LAENDER.get(land, ""), "laender": feiertage.LAENDER,
+            "hinweis": feiertage.HINWEISE.get(land, "") if land else
+            "Kein Bundesland eingestellt: Für § 193 BGB zählen nur die bundesweiten Feiertage. "
+            "Ein Admin kann das Bundesland in der Verwaltung unter Kanzlei einstellen."}
 
 
 @router.get("/api/mandates/{slug}/fristen")
 def fristen_liste(slug: str):
     fall_ordner(slug)
-    return db.fristen(slug)
+    return mit_hinweis(db.fristen(slug))
 
 
 @router.post("/api/mandates/{slug}/fristen")
@@ -105,7 +125,7 @@ def kalender_api(request: Request):
     from .. import kalender
     db.audit(nutzer(request), "kalender-export")
     return Response(
-        kalender.ics([f for f in db.alle_fristen() if not f["erledigt"]],
+        kalender.ics(mit_hinweis([f for f in db.alle_fristen() if not f["erledigt"]]),
                      db.termine_bis("9999-12-31")),
         media_type="text/calendar",
         headers={"Content-Disposition": 'attachment; filename="fee-agent.ics"'})

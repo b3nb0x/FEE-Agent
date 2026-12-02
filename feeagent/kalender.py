@@ -24,13 +24,18 @@ def ics(fristen: list, termine: list) -> str:
     stempel = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     zeilen = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FEE-Agent//DE"]
 
-    def eintrag(uid, start, titel):
-        zeilen.extend(["BEGIN:VEVENT", f"UID:{uid}@fee-agent", f"DTSTAMP:{stempel}",
-                       start, f"SUMMARY:{_text(titel)}", "END:VEVENT"])
+    def eintrag(uid, start, titel, beschreibung=""):
+        zeilen.extend(["BEGIN:VEVENT", f"UID:{uid}@fee-agent", f"DTSTAMP:{stempel}", start,
+                       f"SUMMARY:{_text(titel)}",
+                       *([f"DESCRIPTION:{_text(beschreibung)}"] if beschreibung else []),
+                       "END:VEVENT"])
 
     for f in fristen:
+        h = f.get("hinweis_193")
         eintrag(f"frist-{f['id']}", "DTSTART;VALUE=DATE:" + f["datum"].replace("-", ""),
-                f"Frist: {f['mandate']}")
+                f"Frist: {f['mandate']}",
+                # nur das Datum, kein Fristtext
+                h and f"Nach § 193 BGB ggf. {h['datum'][8:]}.{h['datum'][5:7]}.{h['datum'][:4]} – prüfen")
     for t in termine:
         tag, zeit = t["datum"].replace("-", ""), t["uhrzeit"].replace(":", "")
         eintrag(f"termin-{t['id']}",

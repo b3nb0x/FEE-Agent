@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import agent, analysen, db, freigabe, netconfig
+from .. import agent, analysen, db, feiertage, freigabe, netconfig
 from .gemeinsam import (
     load_config,
     nutzer,
@@ -123,6 +123,7 @@ class Kanzlei(BaseModel):
     ust_id: str = Field("", max_length=20)
     steuer: Literal["", "19", "klein"] = ""
     zahlungsziel: int = Field(14, ge=0, le=365)
+    bundesland: Literal[("", *feiertage.LAENDER)] = ""  # Feiertage für § 193 BGB
 
 
 @router.get("/api/kanzlei")

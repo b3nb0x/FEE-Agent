@@ -1,9 +1,23 @@
 import { bereich, datum, dialog, feld, formular, frage, h, karte, knopf, melde, pfad, rest, senden,
   tabelle } from '../../kern.js';
 
+// § 193 BGB: nur Hinweis, das gespeicherte (frühere) Datum bleibt
+export const hinweis193 = f => f.hinweis_193 && !f.erledigt
+  && h('div', { class: 'warnung' }, '§ 193 BGB: ', f.hinweis_193.text);
+
+// Bundesland für Feiertage und was FEE-Agent nicht rechnen kann
+export async function ortHinweis(lesen) {
+  const o = await lesen('/api/fristen/ort');
+  return o.hinweis && h('p', { class: o.bundesland ? 'leise' : 'warnung' }, o.hinweis);
+}
+
 export async function fristBearbeiten(f) {
+  const datumFeld = feld('Datum', 'datum', { type: 'date', value: f.datum, required: true });
+  const n = f.hinweis_193;
   return await dialog('Frist bearbeiten', [
-    feld('Datum', 'datum', { type: 'date', value: f.datum, required: true }),
+    datumFeld,
+    n && h('div', { class: 'warnung' }, n.text, ' ',
+      knopf(`${datum(n.datum)} übernehmen`, () => { datumFeld.querySelector('input').value = n.datum; })),
     feld('Text', 'text', { art: 'textarea', value: f.text, maxlength: 500, required: true }),
     h('p', { class: 'leise' }, 'Erkannte Fristen („auto:") mit dem Original vergleichen. Im Portal erscheinen '
       + 'sie erst, wenn „auto:" am Anfang entfernt ist. Eine zugehörige Vorfrist wird mitgeändert.')],
@@ -28,7 +42,8 @@ const fristenliste = ({ url, lesen }) => bereich(async neu => {
     tabelle(['Datum', 'Frist', ''], alle.filter(f => mitErledigten || !f.erledigt).map(f => [
       h('span', { class: f.ueberfaellig && !f.erledigt && 'rot' },
         datum(f.datum), h('br'), f.erledigt ? 'erledigt' : rest(f.datum)),
-      [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen')],
+      [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen'),
+        hinweis193(f)],
       h('div', { class: 'knoepfe' }, f.erledigt
         ? knopf('Wieder öffnen', async () => { await senden(url('fristen', f.id, 'oeffnen')); await neu(); })
         : [knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }),
@@ -58,5 +73,5 @@ export const termine = ({ slug = '', lesen }) => bereich(async neu => karte('Ter
     })]), 'Keine Termine.')));
 
 export default async function fristen(ctx) {
-  return h('div', {}, await Promise.all([fristenliste(ctx), termine(ctx)]));
+  return h('div', {}, await Promise.all([ortHinweis(ctx.lesen), fristenliste(ctx), termine(ctx)]));
 }

@@ -164,9 +164,23 @@ Apache License 2.0 (siehe `LICENSE`)
   eintragen, die sicher im eigenen Netz bleiben. Umleitungen des Endpoints werden
   abgelehnt, Proxy-Einstellungen gelten nur für externe Endpoints. Leitet ein lokaler
   Dienst selbst an die Cloud weiter, wird das nicht erkannt.
-- **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet,
-  Wochenenden und Feiertage (§ 193 BGB) verschieben bewusst nichts. Zustellung,
-  Fristbeginn und Vollständigkeit immer selbst prüfen.
+- **Fristen** sind Vorschläge. Monate/Jahre werden nach §§ 187, 188 BGB berechnet.
+  Fällt ein Fristende auf Samstag, Sonntag oder einen Feiertag, zeigt FEE-Agent überall, wo
+  die Frist erscheint (Fall, Wiedervorlage, Kalenderdatei), den Hinweis „nach § 193 BGB ggf.
+  <nächster Werktag>". Gespeichert bleibt das frühere, sichere Datum; übernehmen kann man den
+  Hinweis nur ausdrücklich beim Bearbeiten der Frist. § 193 gilt nicht für jede Frist (z. B.
+  nicht für den Fristbeginn, nicht immer bei Ereignisfristen). Feiertage rechnet FEE-Agent
+  selbst, je Bundesland (Verwaltung → Kanzlei). Ohne Bundesland zählen nur die bundesweiten,
+  mit Warnung. Feiertage einzelner Gemeinden (Mariä Himmelfahrt in Bayern, Augsburger
+  Friedensfest, Fronleichnam in Teilen Sachsens und Thüringens) rechnet FEE-Agent nicht, er
+  weist nur darauf hin. Zustellung, Fristbeginn und Vollständigkeit immer selbst prüfen.
+- **Fristen mit KI suchen** (Fall → Dokumente, je Dokument): Das Modell (lokal oder Cloud mit
+  Freigabe des Falls, wie bei der KI-Analyse) nennt nur ein wörtliches Zitat und ein Datum
+  oder eine Dauer. FEE-Agent übernimmt einen Vorschlag nur, wenn das Zitat wörtlich im
+  Dokumenttext steht und das Datum im Zitat; Dauern rechnet FEE-Agent selbst (§§ 187, 188 BGB),
+  nie das Modell. Treffer erscheinen als „auto: KI, ungeprüft", werden nie automatisch
+  bestätigt und nie im Portal gezeigt. Gelesen werden höchstens 15.000 Zeichen; XML-Dateien
+  (E-Rechnungen) sind ausgenommen. Fehlende Fristen sind möglich.
 - **Recherche:** Das Modell hat keinen Zugriff auf Gesetzes- oder
   Urteilsdatenbanken. Jede Fundstelle selbst prüfen.
 - **Kollisionsprüfung** vergleicht nur eingetragene Kontakte (Mandant/Gegner).

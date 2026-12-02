@@ -842,11 +842,11 @@ def datenschutz_deaktivieren() -> None:
 # ------------------------------------------------------------------ KI-Analysen
 
 _AKTIV = "status IN ('wartet','laeuft')"
-_ANALYSE = ("id", "erstellt", "nutzer", "frage", "modell", "status")
+_ANALYSE = ("id", "erstellt", "nutzer", "frage", "modell", "status", "auftrag")
 
 
 def analyse_neu(mandate: str, nutzer: str, frage: str, art: str = "lokal",
-                bestaetigt: int | None = None) -> tuple | None:
+                bestaetigt: int | None = None, auftrag: str = "") -> tuple | None:
     """Ziel und Freigabe prüfen und die Analyse im selben Schritt vormerken.
 
     bestaetigt ist die Freigabe, deren Ziel der Nutzer beim Start gesehen hat.
@@ -865,10 +865,10 @@ def analyse_neu(mandate: str, nutzer: str, frage: str, art: str = "lokal",
             raise freigabe.Gesperrt("Die Cloud-Freigabe wurde inzwischen geändert. Es wurde "
                                     "nichts gesendet. Bitte das Ziel neu bestätigen.")
         aid = c.execute(
-            "INSERT INTO analysen(mandate,erstellt,nutzer,frage,modell,status,freigabe_id) "
-            "VALUES(?,?,?,?,?,'wartet',?)",
+            "INSERT INTO analysen(mandate,erstellt,nutzer,frage,modell,status,freigabe_id,auftrag) "
+            "VALUES(?,?,?,?,?,'wartet',?,?)",
             (mandate, time.strftime("%Y-%m-%d %H:%M"), nutzer, frage, ziel["model"],
-             fid)).lastrowid
+             fid, auftrag)).lastrowid
     return aid, ziel
 
 

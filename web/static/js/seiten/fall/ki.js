@@ -1,4 +1,4 @@
-// KI-Analyse. Nur hier werden Analysen gestartet, immer durch einen Klick.
+// KI-Analyse. Analysen starten nur hier, die KI-Fristsuche unter Dokumente; immer durch einen Klick.
 import { bereich, datum, dialog, feld, formular, frage, h, istAdmin, karte, knopf, melde, meldeFehler,
   senden, tabelle } from '../../kern.js';
 
@@ -34,7 +34,7 @@ export default async function ki({ slug, url, lesen, signal }) {
     return karte(`Analyse vom ${datum(a.erstellt)}`,
       h('p', {}, h('strong', {}, a.frage)),
       h('p', { class: 'leise' }, `${a.modell} · ${a.nutzer}`),
-      h('ol', { 'aria-label': 'Fortschritt', role: 'list' }, SCHRITTE.map(([k, name]) => h('li', {},
+      a.auftrag !== 'fristen' && h('ol', { 'aria-label': 'Fortschritt', role: 'list' }, SCHRITTE.map(([k, name]) => h('li', {},
         fertig.has(k) ? h('span', { class: 'gruen' }, `${name}: fertig`)
           : k === dran ? `${name}: ${a.status === 'wartet' ? 'wartet auf eine andere Analyse' : 'läuft …'}`
             : h('span', { class: 'leise' }, name)))),
