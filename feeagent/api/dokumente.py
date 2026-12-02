@@ -3,10 +3,12 @@ import shutil
 from collections import Counter
 import tempfile
 from datetime import date
+from typing import Annotated
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import Path as FPath
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -35,6 +37,8 @@ def upload_document(slug: str, request: Request, file: UploadFile = File(...),
     daten = upload_lesen(file)
     ziel = _upload_ziel(slug, ordner)
     db.audit(nutzer(request), "dokument-upload", slug, f"{safe_name} → {ziel['name']}")
+    vorher = set(originale(p))  # schon einsortierte identische Dateien nicht verschieben
+    result = {}
     with tempfile.TemporaryDirectory(prefix="fee_") as td:
         tmp = Path(td) / safe_name
         tmp.write_bytes(daten)
@@ -46,10 +50,11 @@ def upload_document(slug: str, request: Request, file: UploadFile = File(...),
                 from .. import fristen as fee_fristen
                 fee_fristen.auto_eintragen(p, slug, db)
         except RuntimeError as e:
-            result = {"ok": False, "fehler": str(e)}
+            result = {"ok": False, "fehler": str(e), "dateien": result.get("dateien")}
     # Auch E-Mail-Anhänge und gespeicherte, aber unlesbare Originale landen im gewählten Ordner
-    if result.get("dateien"):
-        db.verschieben(slug, result["dateien"], ziel["id"])
+    if neu := [d for d in result.get("dateien") or [] if d not in vorher]:
+        with analysen.fall_sperre:  # der Ordner kann während der Texterkennung gelöscht worden sein
+            db.verschieben(slug, neu, _upload_ziel(slug, str(ziel["id"]))["id"])
     if not result.get("ok"):
         return JSONResponse(status_code=422, content=result)
     return result
@@ -136,9 +141,12 @@ def ordner_baum(slug: str):
     return [{**o, "anzahl": zaehler[o["id"]]} for o in db.ordner_liste(slug)]
 
 
+ID = Annotated[int, FPath(ge=1, le=2**63 - 1)]  # größere IDs ließen SQLite überlaufen (500)
+
+
 class OrdnerNeu(BaseModel):
     name: str = Field(max_length=200)
-    eltern: int | None = None
+    eltern: Annotated[int, Field(ge=1, le=2**63 - 1)] | None = None
 
 
 class OrdnerName(BaseModel):
@@ -147,7 +155,7 @@ class OrdnerName(BaseModel):
 
 class Verschieben(BaseModel):
     namen: list[str] = Field(min_length=1, max_length=1000)
-    ordner: int
+    ordner: Annotated[int, Field(ge=1, le=2**63 - 1)]
 
 
 def _ordner_aendern(slug: str, aktion):
@@ -173,14 +181,14 @@ def ordner_anlegen(slug: str, o: OrdnerNeu, request: Request):
 
 
 @router.patch("/api/mandates/{slug}/ordner/{oid}")
-def ordner_umbenennen(slug: str, oid: int, o: OrdnerName, request: Request):
+def ordner_umbenennen(slug: str, oid: ID, o: OrdnerName, request: Request):
     alt = _ordner_aendern(slug, lambda p: db.ordner_umbenennen(slug, oid, o.name))
     db.audit(nutzer(request), "ordner-umbenennen", slug, f"{alt} → {o.name.strip()}")
     return {"ok": True}
 
 
 @router.delete("/api/mandates/{slug}/ordner/{oid}")
-def ordner_loeschen(slug: str, oid: int, request: Request):
+def ordner_loeschen(slug: str, oid: ID, request: Request):
     name = _ordner_aendern(slug, lambda p: db.ordner_loeschen(slug, oid, set(originale(p))))
     db.audit(nutzer(request), "ordner-loeschen", slug, name)
     return {"ok": True}

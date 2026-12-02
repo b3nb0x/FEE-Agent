@@ -747,7 +747,8 @@ def audit_zuletzt(aktion: str) -> str:
 def audit_je_fall() -> dict:
     """Fall → Zeit der letzten protokollierten Änderung."""
     with conn() as c:
-        return dict(c.execute("SELECT mandate, MAX(zeit) FROM audit WHERE mandate<>'' GROUP BY mandate"))
+        return dict(c.execute("SELECT mandate, MAX(zeit) FROM audit WHERE mandate<>'' "
+                         "AND aktion NOT LIKE '%-abruf' GROUP BY mandate"))
 
 
 def audit_liste(mandate: str = "", limit: int = 100) -> list:
@@ -1042,7 +1043,7 @@ def altdaten_entfernen(mandate: str) -> None:
     """
     with conn() as c:
         for t in ("ki_freigaben", "unterschrift_codes", "unterschriften", "uebergaben",
-                  "anrechnungen"):
+                  "anrechnungen", "datei_ordner", "ordner"):
             c.execute(f"DELETE FROM {t} WHERE mandate=?", (mandate,))
 
 

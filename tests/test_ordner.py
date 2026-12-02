@@ -232,3 +232,40 @@ def test_export_enthaelt_zuordnung(fall):
     daten = fall.get("/api/export").json()["daten"]
     assert any(o["name"] == "Akten" for o in daten["ordner"])
     assert daten["datei_ordner"] == [{"mandate": "tf", "datei": "a.txt", "ordner": _baum(fall)["Akten"]["id"]}]
+
+
+def test_ordner_waehrend_upload_geloescht(fall, monkeypatch):
+    """Texterkennung läuft ohne Sperre: Wird der Zielordner inzwischen gelöscht, kommt die Datei in den Eingang."""
+    from feeagent import ocr
+    gid = _neu(fall, "Gutachten").json()["id"]
+    echt = ocr.process_document
+
+    def langsam(src, ordner):
+        assert fall.delete(f"/api/mandates/tf/ordner/{gid}").status_code == 200
+        return echt(src, ordner)
+    monkeypatch.setattr(ocr, "process_document", langsam)
+    _hoch(fall, "scan.txt", gid)
+    assert _ordner_von(fall) == {"scan.txt": _baum(fall)["eingang"]["id"]}
+
+
+def test_identische_datei_erneut_hochladen_verschiebt_nicht(fall):
+    baum = _baum(fall)
+    _hoch(fall, "a.txt", baum["gericht"]["id"] if "gericht" in baum else baum["schriftverkehr"]["id"])
+    vorher = _ordner_von(fall)["a.txt"]
+    _hoch(fall, "a.txt", baum["eingang"]["id"])
+    assert _ordner_von(fall) == {"a.txt": vorher}
+
+
+@pytest.mark.parametrize("pfad", ["/api/mandates/tf/ordner/99999999999999999999"])
+def test_riesige_ordner_id(fall, pfad):
+    assert fall.patch(pfad, json={"name": "x"}).status_code == 422
+    assert fall.delete(pfad).status_code == 422
+    r = fall.post("/api/mandates/tf/dokumente/verschieben", json={"namen": ["a.txt"], "ordner": 10**20})
+    assert r.status_code == 422
+
+
+def test_altdaten_entfernen_raeumt_ordner(fall):
+    from feeagent import db
+    _neu(fall, "Alt")
+    db.altdaten_entfernen("tf")
+    assert "Alt" not in _baum(fall)

@@ -49,6 +49,8 @@ function menueOffen(offen, fokus = true) {
   if (offen) leiste.querySelector('a')?.focus();
   else if (fokus && leiste.contains(document.activeElement)) menueKnopf.focus();
 }
+// Auch ein Klick auf die schon offene Seite schließt das Menü (dann gibt es keinen Seitenwechsel)
+leiste.addEventListener('click', e => { if (e.target.closest('a')) menueOffen(false, false); });
 leiste.addEventListener('keydown', e => {
   if (e.key === 'Escape' && leiste.classList.contains('offen')) { menueOffen(false); menueKnopf.focus(); }
 });

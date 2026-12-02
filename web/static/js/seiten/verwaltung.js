@@ -186,7 +186,7 @@ const zeigeStartpasswort = (name, startpasswort) => dialog(`Startpasswort für �
 
 const nutzer = ({ lesen }) => bereich(async neu => h('section', { class: 'karte offen' }, h('h2', {}, 'Nutzer'),
   h('p', { class: 'leise' }, 'Änderungen gelten sofort. Neue Konten und zurückgesetzte Passwörter '
-    + 'bekommen ein Startpasswort. Dein eigenes Passwort änderst du oben unter „Passwort ändern“.'),
+    + 'bekommen ein Startpasswort. Ihr eigenes Passwort ändern Sie in der Seitenleiste unten unter „Passwort ändern“.'),
   tabelle(['Konto', 'Rolle', 'Passwort', ''], Object.entries(await lesen('/api/users')).map(([name, { role, passwort }]) => [
     h('strong', {}, name), role, h('span', { class: passwort === 'fehlt' && 'rot' }, PASSWORT[passwort]),
     menue(`Aktionen für das Konto „${name}"`,

@@ -235,7 +235,8 @@ export default async function dokumente(ctx) {
         onclick: () => waehler.click() }, 'Datei auswählen'), waehler),
     h('p', { class: 'leise', id: 'ablage-hilfe' }, `Neue Dateien kommen in „${ordner.name}". PDF, Scan, Bild, Word, `
       + 'Excel, Text, E-Mail (.eml) oder XML (E-Rechnung), höchstens 50 MB je Datei. Anhänge von E-Mails kommen in '
-      + 'denselben Ordner. Erkannte Fristen sind Vorschläge und müssen geprüft werden.'));
+      + 'denselben Ordner. Erkannte Fristen sind Vorschläge und müssen geprüft werden. In XML-Dateien werden nur '
+      + 'Daten direkt nach dem Wort „Frist“ erkannt.'));
 
     // ---- Dateiliste
     const zaehler = h('span', { class: 'leise', role: 'status' });
@@ -305,7 +306,8 @@ export default async function dokumente(ctx) {
     const werkzeuge = zeilen.length > 0 && h('div', { class: 'zeile werkzeugleiste' },
       h('label', {}, 'Im Ordner suchen', h('input', { type: 'search', value: suche, placeholder: 'Name enthält …',
         oninput: e => { suche = e.target.value; filtern(); } })),
-      h('label', { class: 'haken' }, alleHaken, 'Alle auswählen'), sammel, zaehler);
+      h('label', { class: 'haken' }, alleHaken, 'Alle auswählen'), sammel,
+      knopf('Aktualisieren', neu), zaehler);  // z. B. für Dateien, die per beA oder E-Mail-Abruf kommen
     zeigeAuswahl();
     const liste = zeilen.length ? h('ul', { class: 'dateiliste' }, zeilen) : nichts;
     filtern();
