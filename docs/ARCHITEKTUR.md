@@ -34,6 +34,9 @@ Browser (web/)  →  api/ (Schnittstellen)  →  Fachlogik  →  db.py  →  SQL
    Module, die nur rechnen (`freigabe.py`, `xrechnung.py`), darf `db` in Transaktionen nutzen.
 2. **Fälle** werden in `api/` nur über `gemeinsam.fall_ordner()` geöffnet, Originale nur
    über die Liste aus `gemeinsam.originale()`, nie über einen Pfad vom Browser.
+   Ordner je Fall (`ordner`, `datei_ordner`) sind nur eine Zuordnung in der Datenbank: Die
+   Originale bleiben flach in `eingang/`, ihr Name bleibt überall der Schlüssel. Ohne Zuordnung
+   liegt eine Datei im Eingang. Endgültiges Löschen von Dateien gibt es nicht (Papierkorb).
 3. **Datenbank:** Migrationen fügen nur hinzu, damit die vorige Version weiter startet.
    Neue Tabellen mit Falldaten gehören auch in `db.FALL_TABELLEN`, sonst bleiben beim
    Löschen Daten zurück (ein Test prüft das).

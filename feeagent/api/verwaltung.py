@@ -74,6 +74,7 @@ def export_api(request: Request):
                   "rechnungen", "vorlagen", "memory", "portal", "termine", "mandate_meta", "empfaenger", "analysen",
                   "ki_freigaben", "unterschrift_texte", "unterschriften",
                   "datenschutz_fassungen", "uebergaben", "paperless_loeschungen",
+                  "ordner", "datei_ordner",
                   "audit"):
             cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
             daten[t] = [dict(zip(cols, row)) for row in c.execute(f"SELECT * FROM {t}")]

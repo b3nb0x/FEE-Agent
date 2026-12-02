@@ -630,6 +630,7 @@ def meta_set(mandate: str, **felder) -> None:
 FALL_TABELLEN = ("fristen", "kontakte", "zeiten", "rechnungen", "memory", "portal",
                  "termine", "mandate_meta", "empfaenger", "analysen", "ki_freigaben",
                  "unterschrift_codes", "unterschriften", "anrechnungen",
+                 "ordner", "datei_ordner",
                  "uebergaben")  # nach mandate_meta: Erst dessen Auslöser sichert die Löschaufträge
 
 
@@ -1425,3 +1426,122 @@ def loeschung_wieder_oeffnen(fee_id: str) -> None:
         c.execute("UPDATE paperless_loeschungen SET geloescht=0, versuche=0, "
                   "fehler='Eine Kopie ist nachträglich aufgetaucht' "
                   "WHERE fee_id=? AND geloescht>0", (fee_id,))
+
+
+# ------------------------------------------------------------------ Ordner je Fall
+
+# Feste Ordner: (Kennung, Name). Nicht umbenenn- oder löschbar.
+FESTE_ORDNER = (("eingang", "Eingang"), ("schriftverkehr", "Schriftverkehr"),
+                ("gericht", "Gericht/Behörde"), ("vertraege", "Verträge & Belege"),
+                ("rechnungen", "Rechnungen"), ("papierkorb", "Papierkorb"))
+ORDNER_TIEFE = 3
+
+
+class OrdnerBelegt(Exception):
+    """Der Ordner enthält noch Dateien oder Unterordner."""
+
+
+def _feste_ordner(c, mandate: str) -> None:
+    c.executemany("INSERT OR IGNORE INTO ordner(mandate,name,fest) VALUES(?,?,?)",
+                  [(mandate, name, fest) for fest, name in FESTE_ORDNER])
+
+
+def ordner_liste(mandate: str) -> list:
+    """Alle Ordner des Falls, feste zuerst. Legt fehlende feste Ordner an (auch für Altbestand)."""
+    with conn() as c:
+        _feste_ordner(c, mandate)
+        rows = c.execute("SELECT id, name, fest, eltern FROM ordner WHERE mandate=?",
+                         (mandate,)).fetchall()
+    reihe = [f for f, _ in FESTE_ORDNER]
+    rows.sort(key=lambda r: (reihe.index(r[2]) if r[2] else len(reihe), r[1].casefold()))
+    return [{"id": i, "name": n, "fest": f, "eltern": e} for i, n, f, e in rows]
+
+
+def ordner_name(name: str) -> str:
+    name = (name or "").strip()
+    if not 1 <= len(name) <= 60:
+        raise ValueError("Der Ordnername muss 1 bis 60 Zeichen lang sein.")
+    if any(z in "/\\" or not z.isprintable() for z in name):
+        raise ValueError("Der Ordnername darf keine Schrägstriche (/ \\) "
+                         "oder Steuerzeichen enthalten.")
+    return name
+
+
+def _ordner(c, mandate: str, oid) -> tuple:
+    """(id, name, fest, eltern) eines Ordners dieses Falls, sonst LookupError."""
+    row = c.execute("SELECT id, name, fest, eltern FROM ordner WHERE id=? AND mandate=?",
+                    (oid, mandate)).fetchone()
+    if not row:
+        raise LookupError("Ordner nicht gefunden")
+    return row
+
+
+def _name_frei(c, mandate: str, eltern, name: str, ausser=None) -> None:
+    for oid, n in c.execute("SELECT id, name FROM ordner WHERE mandate=? AND eltern IS ?",
+                            (mandate, eltern)):
+        if oid != ausser and n.casefold() == name.casefold():
+            raise ValueError(f"Hier gibt es schon einen Ordner „{n}“.")
+
+
+def ordner_neu(mandate: str, name: str, eltern: int | None) -> int:
+    name = ordner_name(name)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _feste_ordner(c, mandate)
+        tiefe, oben = 1, eltern
+        while oben is not None:
+            _, _, fest, oben_neu = _ordner(c, mandate, oben)
+            if fest == "papierkorb":
+                raise ValueError("Im Papierkorb lassen sich keine Ordner anlegen.")
+            tiefe, oben = tiefe + 1, oben_neu
+        if tiefe > ORDNER_TIEFE:
+            raise ValueError(f"Ordner lassen sich höchstens {ORDNER_TIEFE} Ebenen tief anlegen.")
+        _name_frei(c, mandate, eltern, name)
+        return c.execute("INSERT INTO ordner(mandate,name,eltern) VALUES(?,?,?)",
+                         (mandate, name, eltern)).lastrowid
+
+
+def ordner_umbenennen(mandate: str, oid: int, name: str) -> str:
+    """Liefert den alten Namen."""
+    name = ordner_name(name)
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _, alt, fest, eltern = _ordner(c, mandate, oid)
+        if fest:
+            raise ValueError("Feste Ordner lassen sich nicht umbenennen.")
+        _name_frei(c, mandate, eltern, name, ausser=oid)
+        c.execute("UPDATE ordner SET name=? WHERE id=?", (name, oid))
+    return alt
+
+
+def ordner_loeschen(mandate: str, oid: int, vorhanden: set) -> str:
+    """Nur leere eigene Ordner. vorhanden: Namen der Originale auf der Platte. Liefert den Namen."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _, name, fest, _ = _ordner(c, mandate, oid)
+        if fest:
+            raise ValueError("Feste Ordner lassen sich nicht löschen.")
+        if c.execute("SELECT 1 FROM ordner WHERE eltern=?", (oid,)).fetchone() or any(
+                d in vorhanden for (d,) in c.execute(
+                    "SELECT datei FROM datei_ordner WHERE mandate=? AND ordner=?", (mandate, oid))):
+            raise OrdnerBelegt
+        # Zeilen von Dateien, die es nicht mehr gibt
+        c.execute("DELETE FROM datei_ordner WHERE mandate=? AND ordner=?", (mandate, oid))
+        c.execute("DELETE FROM ordner WHERE id=?", (oid,))
+    return name
+
+
+def zuordnung(mandate: str) -> dict:
+    """Datei → Ordner-ID. Dateien ohne Eintrag liegen im Eingang."""
+    with conn() as c:
+        return dict(c.execute("SELECT datei, ordner FROM datei_ordner WHERE mandate=?", (mandate,)))
+
+
+def verschieben(mandate: str, namen: list, oid: int) -> str:
+    """Dateien in einen Ordner dieses Falls legen. Liefert den Ordnernamen."""
+    with conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _, name, _, _ = _ordner(c, mandate, oid)
+        c.executemany("INSERT OR REPLACE INTO datei_ordner(mandate,datei,ordner) VALUES(?,?,?)",
+                      [(mandate, d, oid) for d in namen])
+    return name

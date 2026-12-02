@@ -184,6 +184,22 @@ CREATE TABLE IF NOT EXISTS kanzleirechnung_pruefungen(
 -- nur eine Anrechnung. Das Storno der Schlussrechnung löscht die Zeile, der Vorschuss ist frei.
 CREATE TABLE IF NOT EXISTS anrechnungen(
     vorschuss_id INTEGER PRIMARY KEY, schluss_id INTEGER NOT NULL, mandate TEXT NOT NULL);
+-- Ordner je Fall sind nur eine Zuordnung: Die Originale bleiben flach in eingang/, ihr Name
+-- ist überall der Schlüssel. fest: Kennung der festen Ordner, '' = eigener Ordner.
+CREATE TABLE IF NOT EXISTS ordner(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mandate TEXT NOT NULL, name TEXT NOT NULL,
+    eltern INTEGER, fest TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ordner_fest ON ordner(mandate, fest) WHERE fest<>'';
+-- Eine Datei ohne Zeile liegt im Eingang
+CREATE TABLE IF NOT EXISTS datei_ordner(
+    mandate TEXT NOT NULL, datei TEXT NOT NULL, ordner INTEGER NOT NULL,
+    PRIMARY KEY(mandate, datei));
+-- Gilt auch für ältere Versionen, die diese Tabellen nicht kennen
+CREATE TRIGGER IF NOT EXISTS ordner_fall_geloescht AFTER DELETE ON mandate_meta
+    BEGIN
+        DELETE FROM datei_ordner WHERE mandate=OLD.mandate;
+        DELETE FROM ordner WHERE mandate=OLD.mandate;
+    END;
 """
 
 # Nachträglich hinzugekommene Spalten: (Tabelle, Spalte, Typ)

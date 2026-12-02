@@ -1,5 +1,4 @@
-import { bereich, datum, dialog, feld, formular, frage, h, istAdmin, karte, knopf, melde, senden,
-  tabelle } from '../../kern.js';
+import { bereich, datum, dialog, feld, frage, h, istAdmin, karte, knopf, melde, senden } from '../../kern.js';
 import { kopie, uebergabeKnopf } from '../paperless.js';
 
 // Fristen mit KI suchen: gleiche Ziele und Freigaben wie die KI-Analyse
@@ -40,52 +39,281 @@ async function kiFristen({ url, lesen, aktiv }, name, ausgabe) {
   }
 }
 
+
+// Symbol und Wort je Dateityp. Symbole nur zur Zierde, das Wort steht immer dabei.
+const TYPEN = [[/\.pdf$/i, '📕', 'PDF'], [/\.(jpe?g|png|tiff?|bmp)$/i, '🖼️', 'Bild'],
+  [/\.(docx?|odt|rtf)$/i, '📝', 'Word'], [/\.(xlsx?|ods|csv)$/i, '📊', 'Excel'], [/\.eml$/i, '✉️', 'E-Mail'],
+  [/\.xml$/i, '🧾', 'XML'], [/\.txt$/i, '📄', 'Text']];
+const typ = name => TYPEN.find(([m]) => m.test(name))?.slice(1) || ['📄', 'Sonstiges'];
+const ORDNER_SYMBOL = { eingang: '📥', schriftverkehr: '📨', gericht: '⚖️', vertraege: '📑', rechnungen: '💶',
+  papierkorb: '🗑️' };
+const groesse = b => b < 1024 * 1024 ? `${Math.max(1, Math.ceil(b / 1024))} KB`
+  : `${(b / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+const TIEFE = 3;
+const ZIEHEN = 'application/x-fee-dateien';  // eigene Art: fremde Texte lösen nichts aus
+
+// Ordnerliste mit Hilfen: Weg (Brotkrumen), Tiefe, Pfadname für Auswahllisten
+function ordnerHilfen(alle) {
+  const nach = new Map(alle.map(o => [o.id, o]));
+  const weg = o => (o.eltern ? [...weg(nach.get(o.eltern)), o] : [o]);
+  const pfadname = o => weg(o).map(x => x.name).join(' › ');
+  // Baumreihenfolge: Eltern vor Kindern
+  const reihe = [];
+  const einsortieren = eltern => alle.filter(o => o.eltern === eltern).forEach(o => { reihe.push(o); einsortieren(o.id); });
+  einsortieren(null);
+  return { nach, weg, pfadname, reihe, eingang: alle.find(o => o.fest === 'eingang'),
+    papierkorb: alle.find(o => o.fest === 'papierkorb') };
+}
+
+// Mehrere Dateien nacheinander hochladen, mit Fortschritt
+async function hochladen(ctx, dateien, ordner, stand, hinweise) {
+  const fehler = [];
+  hinweise.replaceChildren();
+  for (const [i, datei] of dateien.entries()) {
+    stand.textContent = `Datei ${i + 1} von ${dateien.length}: „${datei.name}" wird gelesen … `
+      + 'Bei Scans kann das einige Minuten dauern.';
+    const daten = new FormData();
+    daten.append('file', datei);
+    daten.append('ordner', ordner.id);
+    try {
+      const r = await senden(ctx.url('documents'), daten);
+      const probleme = r.anhaenge_fehler || [];
+      if (r.hinweis) hinweise.append(h('div', { class: 'warnung' }, `„${datei.name}": ${r.hinweis}`));
+      if (probleme.length) {
+        hinweise.append(h('div', { class: 'warnung' },
+          `„${datei.name}": Nicht lesbare Anhänge (Fristen selbst prüfen): ${probleme.join('; ')}`));
+      }
+    } catch (e) {
+      fehler.push(datei.name);
+      hinweise.append(h('div', { class: 'warnung' }, `„${datei.name}" konnte nicht gelesen werden: ${e.message}`));
+    }
+  }
+  const ok = dateien.length - fehler.length;
+  stand.textContent = `Fertig: ${ok} von ${dateien.length} ${dateien.length === 1 ? 'Datei' : 'Dateien'} `
+    + `in „${ordner.name}" gespeichert.`;
+  melde(stand.textContent, fehler.length > 0);
+}
+
+// Dialog: Ordner wählen. Liefert die ID oder null.
+async function zielWaehlen(hilfen, titel, ohne) {
+  const d = await dialog(titel, [feld('Ordner', 'ordner', { required: true,
+    optionen: [['', 'Bitte wählen …'], ...hilfen.reihe.filter(o => o.id !== ohne).map(o => [o.id, hilfen.pfadname(o)])] })],
+  { ok: 'Verschieben' });
+  return d && Number(d.ordner);
+}
+
 export default async function dokumente(ctx) {
-  const { url, lesen, aktiv } = ctx;
+  const { url, lesen, slug, meta } = ctx;
   const text = h('div');
   const kiAusgabe = h('div');
-  const liste = await bereich(async neu => karte('Dokumente',
-    tabelle(['Datei', 'Hinzugefügt', 'Größe', ''], (await lesen(url('dokumente'))).map(d => [
-      [h('strong', {}, d.name), kopie(d.paperless)], datum(d.datum), `${Math.ceil(d.bytes / 1024)} KB`,
+  const stand = h('p', { role: 'status', class: 'leise' });
+  const hinweise = h('div');
+  let aktuell = null;  // Ordner-ID, null = Eingang
+  let suche = '';
+  let ansicht;
+  // Nach dem Neuaufbau wäre der Fokus sonst verloren: Ordnerknopf oder Überschrift fokussieren
+  const fokus = wahl => ansicht.querySelector(wahl === 'baum' ? 'button.ordner[aria-current]' : 'h3')?.focus();
+
+  const verschieben = async (namen, ziel, neu) => {
+    await senden(url('dokumente', 'verschieben'), { namen, ordner: ziel.id });
+    melde(namen.length === 1 ? `„${namen[0]}" liegt jetzt in „${ziel.name}"`
+      : `${namen.length} Dateien liegen jetzt in „${ziel.name}"`);
+    await neu();
+    fokus();
+  };
+
+  ansicht = await bereich(async neu => {
+    const [alle, docs] = await Promise.all([lesen(url('ordner')), lesen(url('dokumente'))]);
+    const hilfen = ordnerHilfen(alle);
+    const ordner = hilfen.nach.get(aktuell) || hilfen.eingang;
+    aktuell = ordner.id;
+    const imPapierkorb = ordner.fest === 'papierkorb';
+    const oeffnen = async (o, wahl) => {
+      aktuell = o.id;
+      suche = '';
+      stand.textContent = '';
+      hinweise.replaceChildren();
+      await neu();
+      fokus(wahl);
+    };
+    const hier = docs.filter(d => d.ordner === ordner.id);
+    const auswahl = new Set();
+
+    // ---- Ordnerbaum (links, auf dem Handy oben)
+    const zweig = eltern => {
+      const kinder = alle.filter(o => o.eltern === eltern);
+      return kinder.length > 0 && h('ul', {}, kinder.map(o => h('li', {},
+        h('button', { type: 'button', class: 'ordner', 'aria-current': o.id === ordner.id && 'true',
+          onclick: () => oeffnen(o, 'baum'),
+          ondragover: e => { if (e.dataTransfer.types.includes(ZIEHEN) && o.id !== ordner.id) e.preventDefault(); },
+          ondrop: async e => {
+            e.preventDefault();
+            try { await verschieben(JSON.parse(e.dataTransfer.getData(ZIEHEN)), o, neu); }
+            catch (f) { melde(f.message, true); }
+          } },
+        h('span', { 'aria-hidden': 'true' }, o.fest ? ORDNER_SYMBOL[o.fest] : '📁'), ' ', o.name,
+        h('span', { class: 'anzahl', 'aria-label': `${o.anzahl} ${o.anzahl === 1 ? 'Datei' : 'Dateien'}` },
+          String(o.anzahl))),
+        zweig(o.id))));
+    };
+    const ordnerNeu = knopf('+ Neuer Ordner', async () => {
+      const moeglich = hilfen.reihe.filter(o => o.fest !== 'papierkorb' && hilfen.weg(o).length < TIEFE);
+      const d = await dialog('Neuer Ordner', [
+        feld('Name', 'name', { required: true, maxlength: 60, autofocus: true }),
+        feld('Anlegen in', 'eltern', { optionen: [['', 'Oberste Ebene'], ...moeglich.map(o => [o.id, hilfen.pfadname(o)])],
+          value: ordner.fest !== 'eingang' && moeglich.some(o => o.id === ordner.id) ? String(ordner.id) : '' })],
+      { ok: 'Anlegen' });
+      if (!d) return;
+      const r = await senden(url('ordner'), { name: d.name, eltern: d.eltern ? Number(d.eltern) : null });
+      melde(`Ordner „${d.name.trim()}" angelegt`);
+      await oeffnen({ id: r.id });
+    });
+    const baum = h('nav', { class: 'ordnerbaum', 'aria-label': 'Ordner' }, zweig(null), ordnerNeu);
+
+    // ---- Kopf des Ordners: Brotkrumen und Ordner-Aktionen
+    const krumen = h('nav', { 'aria-label': 'Sie sind hier' }, h('ol', { class: 'brotkrumen' },
+      h('li', {}, h('a', { href: `#/fall/${encodeURIComponent(slug)}/uebersicht` }, meta?.anzeigename || slug)),
+      hilfen.weg(ordner).map((o, i, w) => h('li', {}, i === w.length - 1
+        ? h('span', { 'aria-current': 'page' }, o.name)
+        : h('button', { type: 'button', class: 'verweis', onclick: () => oeffnen(o) }, o.name)))));
+    const eigene = !ordner.fest && h('div', { class: 'knoepfe' },
+      knopf('Umbenennen', async () => {
+        const d = await dialog('Ordner umbenennen', [feld('Neuer Name', 'name',
+          { required: true, maxlength: 60, value: ordner.name, autofocus: true })]);
+        if (!d) return;
+        await senden(url('ordner', ordner.id), { name: d.name }, 'PATCH');
+        melde('Ordner umbenannt');
+        await oeffnen(ordner);
+      }),
+      knopf('Ordner löschen', async () => {
+        if (!await frage('Ordner löschen?', `Der Ordner „${ordner.name}" wird entfernt. Das geht nur, wenn er `
+          + 'leer ist. Dateien werden dabei nie gelöscht.', 'Ordner löschen')) return;
+        await senden(url('ordner', ordner.id), undefined, 'DELETE');
+        melde(`Ordner „${ordner.name}" gelöscht`);
+        await oeffnen({ id: ordner.eltern });
+      }, 'gefahr'));
+    const erklaerung = imPapierkorb
+      ? h('div', { class: 'warnung' }, 'Dateien im Papierkorb bleiben erhalten: Akten müssen aufbewahrt werden, '
+        + 'deshalb gibt es kein endgültiges Löschen. Mit „Wiederherstellen" kommt eine Datei zurück in den Eingang.')
+      : ordner.fest === 'eingang' && h('p', { class: 'leise' }, 'Neue Dateien ohne gewählten Ordner landen hier. '
+        + 'Sortieren Sie sie mit „In Ordner verschieben …" oder ziehen Sie sie mit der Maus auf einen Ordner.');
+
+    // ---- Ablage: Dateien hierher ziehen oder auswählen
+    const waehler = h('input', { type: 'file', multiple: true, hidden: true, onchange: async () => {
+        const dateien = [...waehler.files];
+        waehler.value = '';
+        if (dateien.length) { await hochladen(ctx, dateien, ordner, stand, hinweise); await neu(); fokus(); }
+      } });
+    const ablage = !imPapierkorb && h('div', { class: 'ablage',
+      ondragover: e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); ablage.classList.add('ziehen'); } },
+      ondragleave: () => ablage.classList.remove('ziehen'),
+      ondrop: async e => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        ablage.classList.remove('ziehen');
+        await hochladen(ctx, [...e.dataTransfer.files], ordner, stand, hinweise);
+        await neu();
+      } },
+    h('p', { class: 'ablage-titel' }, h('span', { 'aria-hidden': 'true' }, '⬆️ '), `Dateien hierher ziehen oder `,
+      h('button', { type: 'button', class: 'haupt', 'aria-describedby': 'ablage-hilfe',
+        onclick: () => waehler.click() }, 'Datei auswählen'), waehler),
+    h('p', { class: 'leise', id: 'ablage-hilfe' }, `Neue Dateien kommen in „${ordner.name}". PDF, Scan, Bild, Word, `
+      + 'Excel, Text, E-Mail (.eml) oder XML (E-Rechnung), höchstens 50 MB je Datei. Anhänge von E-Mails kommen in '
+      + 'denselben Ordner. Erkannte Fristen sind Vorschläge und müssen geprüft werden.'));
+
+    // ---- Dateiliste
+    const zaehler = h('span', { class: 'leise', role: 'status' });
+    const sammel = knopf('Verschieben nach …', async () => {
+      const ziel = await zielWaehlen(hilfen, `${auswahl.size} ${auswahl.size === 1 ? 'Datei' : 'Dateien'} verschieben`,
+        ordner.id);
+      if (ziel) await verschieben([...auswahl], hilfen.nach.get(ziel), neu);
+    });
+    const zeigeAuswahl = () => {
+      sammel.disabled = !auswahl.size;
+      zaehler.textContent = auswahl.size ? `${auswahl.size} ausgewählt` : '';
+    };
+    const zeilen = hier.map(d => {
+      const [symbol, art] = typ(d.name);
+      const haken = h('input', { type: 'checkbox', 'aria-label': `„${d.name}" auswählen`,
+        onchange: () => { auswahl[haken.checked ? 'add' : 'delete'](d.name); zeigeAuswahl(); } });
+      const menue = h('details', { class: 'menue',
+        ontoggle: () => menue.open && document.querySelectorAll('details.menue[open]')
+          .forEach(m => { if (m !== menue) m.open = false; }),
+        onkeydown: e => { if (e.key === 'Escape' && menue.open) { menue.open = false; menue.firstChild.focus(); } } });
+      const zu = () => { menue.open = false; };
+      menue.append(h('summary', { 'aria-label': `Weitere Aktionen für „${d.name}"`, title: 'Weitere Aktionen' }, '⋯'),
+        h('div', { class: 'menue-inhalt' },
+          d.text ? knopf('Text anzeigen', async () => {
+            zu();
+            const r = await lesen(url('dokumente', d.name, 'text'));
+            text.replaceChildren(karte(`Text: ${d.name}`, h('pre', { tabindex: 0 }, r.text)));
+            text.scrollIntoView();
+          }) : h('span', { class: 'leise' }, 'Kein Text erkannt'),
+          d.text && !/\.xml$/i.test(d.name) && knopf('Fristen mit KI suchen', async () => {
+            zu();
+            await kiFristen(ctx, d.name, kiAusgabe);
+            kiAusgabe.scrollIntoView();
+          }),
+          knopf('In Ordner verschieben …', async () => {
+            zu();
+            const ziel = await zielWaehlen(hilfen, `„${d.name}" verschieben`, ordner.id);
+            if (ziel) await verschieben([d.name], hilfen.nach.get(ziel), neu);
+          }),
+          !imPapierkorb && knopf('In den Papierkorb', async () => {
+            zu();
+            if (!await frage('In den Papierkorb legen?', `„${d.name}" kommt in den Papierkorb. Sie können die `
+              + 'Datei dort jederzeit wiederherstellen.', 'In den Papierkorb')) return;
+            await verschieben([d.name], hilfen.papierkorb, neu);
+          }, 'gefahr'),
+          istAdmin() && uebergabeKnopf(d.paperless, url('paperless') + '?name=' + encodeURIComponent(d.name), neu)));
+      return h('li', { draggable: 'true', 'data-name': d.name.toLocaleLowerCase('de'),
+        ondragstart: e => {
+          e.dataTransfer.setData(ZIEHEN, JSON.stringify(auswahl.has(d.name) ? [...auswahl] : [d.name]));
+          e.dataTransfer.effectAllowed = 'move';
+        } },
+      haken, h('span', { class: 'symbol', 'aria-hidden': 'true' }, symbol),
+      h('div', { class: 'datei' }, h('strong', {}, d.name),
+        h('div', { class: 'leise' }, `${art} · ${datum(d.datum)} · ${groesse(d.bytes)}`),
+        d.paperless && kopie(d.paperless)),
       h('div', { class: 'knoepfe' },
-        h('a', { class: 'knopf', href: url('dokumente', d.name), download: d.name }, 'Original'),
-        d.text ? knopf('Text', async () => {
-          const r = await lesen(url('dokumente', d.name, 'text'));
-          text.replaceChildren(karte(`Text: ${d.name}`, h('pre', { tabindex: 0 }, r.text)));
-          text.scrollIntoView();
-        }) : h('span', { class: 'rot' }, 'Kein Text erkannt'),
-        d.text && !/\.xml$/i.test(d.name) && knopf('Fristen mit KI suchen', async () => {
-          await kiFristen(ctx, d.name, kiAusgabe);
-          kiAusgabe.scrollIntoView();
-        }),
-        istAdmin() && uebergabeKnopf(d.paperless,
-          url('paperless') + '?name=' + encodeURIComponent(d.name), neu))]), 'Noch keine Dokumente.'),
-    h('p', {}, knopf('Liste aktualisieren', neu))));
-  const ergebnis = h('div', { role: 'status' });
+        h('a', { class: 'knopf', href: url('dokumente', d.name), download: d.name,
+          'aria-label': `„${d.name}" herunterladen` }, 'Herunterladen'),
+        imPapierkorb && knopf('Wiederherstellen', () => verschieben([d.name], hilfen.eingang, neu), 'haupt'),
+        menue));
+    });
+    const leer = h('p', { class: 'leise' }, imPapierkorb ? 'Der Papierkorb ist leer.'
+      : 'Noch keine Dateien. Ziehen Sie Dateien hierher oder klicken Sie auf „Datei auswählen".');
+    const keinTreffer = h('p', { class: 'leise', hidden: true }, 'Keine Datei passt zur Suche.');
+    const filtern = () => {
+      const q = suche.trim().toLocaleLowerCase('de');
+      let sichtbar = 0;
+      for (const z of zeilen) { z.hidden = !z.dataset.name.includes(q); sichtbar += !z.hidden; }
+      keinTreffer.hidden = !zeilen.length || sichtbar > 0;
+    };
+    const alleHaken = h('input', { type: 'checkbox', onchange: () => {
+      for (const z of zeilen) {
+        const hk = z.querySelector('input[type=checkbox]');
+        if (!z.hidden && hk.checked !== alleHaken.checked) { hk.checked = alleHaken.checked; hk.dispatchEvent(new Event('change')); }
+      }
+    } });
+    const werkzeuge = zeilen.length > 0 && h('div', { class: 'zeile werkzeugleiste' },
+      h('label', {}, 'Im Ordner suchen', h('input', { type: 'search', value: suche, placeholder: 'Name enthält …',
+        oninput: e => { suche = e.target.value; filtern(); } })),
+      h('label', { class: 'haken' }, alleHaken, 'Alle auswählen'), sammel, zaehler);
+    zeigeAuswahl();
+    const liste = zeilen.length ? h('ul', { class: 'dateiliste' }, zeilen) : leer;
+    filtern();
+
+    return h('div', { class: 'dateien' }, baum,
+      h('div', { class: 'ordnerinhalt' }, krumen,
+        h('div', { class: 'ordnerkopf' }, h('h3', { tabindex: -1 }, ordner.name), eigene), erklaerung, ablage, stand, hinweise,
+        werkzeuge, liste, keinTreffer));
+  });
+
   return h('div', {},
-    karte('Dokument hinzufügen',
-      h('p', { class: 'leise' }, 'PDF, Scan, Bild, Word, Excel, Text, E-Mail (.eml) oder XML (E-Rechnung), '
-        + 'höchstens 50 MB. In XML-Dateien werden nur Daten direkt nach dem Wort „Frist“ erkannt. '
-        + 'Erkannte Fristen sind Vorschläge und müssen geprüft werden.'),
-      formular({ class: 'zeile' }, async (_, form) => {
-        const daten = new FormData(form);
-        const name = daten.get('file').name;
-        ergebnis.replaceChildren('Wird gelesen … Bei Scans kann das einige Minuten dauern.');
-        try {
-          const r = await senden(url('documents'), daten);
-          form.reset();
-          const probleme = r.anhaenge_fehler || [];
-          melde(r.hinweis ? `„${name}" gespeichert` : `„${name}" verarbeitet`);
-          if (probleme.length) melde(`⚠️ „${name}": ${probleme.length} Anhang/Anhänge nicht lesbar. Bitte selbst prüfen!`, true);
-          if (!aktiv()) return;
-          ergebnis.replaceChildren(...(r.hinweis ? [h('div', { class: 'warnung' }, r.hinweis)] : []), ...(probleme.length ? [h('div', { class: 'warnung' },
-            'Nicht lesbare Anhänge (Fristen selbst prüfen): ' + probleme.join('; '))] : []));
-          liste.querySelector('section > p:last-child button')?.click();
-        } catch (e) {
-          ergebnis.replaceChildren();
-          throw new Error(`„${name}" konnte nicht gelesen werden: ${e.message}`);
-        }
-      }, feld('Datei', 'file', { type: 'file', required: true }),
-      h('button', { type: 'submit', class: 'haupt' }, 'Hinzufügen')), ergebnis),
-    liste, kiAusgabe, text);
+    // Ohne karte(): Das Menü „⋯" darf über den Rand hinausragen
+    h('section', { class: 'karte offen' }, h('h2', {}, 'Dateien'), h('p', { class: 'leise' }, 'Alle Dateien dieses '
+      + 'Falls. Wählen Sie einen Ordner. Ordner helfen nur beim Sortieren: Die Dateien selbst werden dabei nie '
+      + 'verändert oder gelöscht.'), ansicht),
+    kiAusgabe, text);
 }

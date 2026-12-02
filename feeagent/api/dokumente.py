@@ -1,14 +1,16 @@
 """Dokumente und Diktat."""
 import shutil
+from collections import Counter
 import tempfile
 from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
-from .. import db, headroom, ocr, paperless
+from .. import analysen, db, headroom, ocr, paperless
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from ..schutz import upload_lesen
@@ -17,13 +19,22 @@ from .gemeinsam import fall_ordner, nutzer, originale, volltext_datei
 router = APIRouter()
 
 
+def _upload_ziel(slug: str, ordner: str) -> dict:
+    """Ordner für neue Dateien: der gewählte, sonst (ungültig, Papierkorb) der Eingang."""
+    alle = db.ordner_liste(slug)
+    return next((o for o in alle if str(o["id"]) == ordner.strip() and o["fest"] != "papierkorb"),
+                alle[0])
+
+
 @router.post("/api/mandates/{slug}/documents")
-def upload_document(slug: str, request: Request, file: UploadFile = File(...)):
+def upload_document(slug: str, request: Request, file: UploadFile = File(...),
+                    ordner: str = Form("")):
     p = fall_ordner(slug)
     # filename sanitizen: "../../x" darf nicht aus der Temp-Datei ausbrechen
     safe_name = Path(file.filename or "").name or "upload"
     daten = upload_lesen(file)
-    db.audit(nutzer(request), "dokument-upload", slug, safe_name)
+    ziel = _upload_ziel(slug, ordner)
+    db.audit(nutzer(request), "dokument-upload", slug, f"{safe_name} → {ziel['name']}")
     with tempfile.TemporaryDirectory(prefix="fee_") as td:
         tmp = Path(td) / safe_name
         tmp.write_bytes(daten)
@@ -36,6 +47,9 @@ def upload_document(slug: str, request: Request, file: UploadFile = File(...)):
                 fee_fristen.auto_eintragen(p, slug, db)
         except RuntimeError as e:
             result = {"ok": False, "fehler": str(e)}
+    # Auch E-Mail-Anhänge und gespeicherte, aber unlesbare Originale landen im gewählten Ordner
+    if result.get("dateien"):
+        db.verschieben(slug, result["dateien"], ziel["id"])
     if not result.get("ok"):
         return JSONResponse(status_code=422, content=result)
     return result
@@ -76,7 +90,8 @@ def dokumente_liste(slug: str):
     p = fall_ordner(slug)
     docs = sorted(originale(p).values(), key=lambda f: f.stat().st_mtime, reverse=True)
     kopien = db.uebergaben(slug)
-    return [{"name": f.name, "bytes": f.stat().st_size,
+    ordner_von = _ordner_von(slug, docs)
+    return [{"name": f.name, "bytes": f.stat().st_size, "ordner": ordner_von[f.name],
              "datum": date.fromtimestamp(f.stat().st_mtime).isoformat(),
              "text": volltext_datei(p, f) is not None,
              "paperless": paperless.anzeige(kopien.get(f.name))} for f in docs]
@@ -102,3 +117,83 @@ def dokument_text(slug: str, name: str, request: Request):
         raise HTTPException(404, "Kein Text vorhanden")
     db.audit(nutzer(request), "dokument-abruf", slug, f"{name} (Text)")
     return {"text": t.read_text(encoding="utf-8", errors="replace")}
+
+
+# ------------------------------------------------------------------ Ordner
+
+def _ordner_von(slug: str, docs) -> dict:
+    """Name → Ordner-ID. Ohne (gültige) Zuordnung: Eingang."""
+    alle = db.ordner_liste(slug)
+    ids = {o["id"] for o in alle}
+    zu = db.zuordnung(slug)
+    return {f.name: zu[f.name] if zu.get(f.name) in ids else alle[0]["id"] for f in docs}
+
+
+@router.get("/api/mandates/{slug}/ordner")
+def ordner_baum(slug: str):
+    p = fall_ordner(slug)
+    zaehler = Counter(_ordner_von(slug, originale(p).values()).values())
+    return [{**o, "anzahl": zaehler[o["id"]]} for o in db.ordner_liste(slug)]
+
+
+class OrdnerNeu(BaseModel):
+    name: str = Field(max_length=200)
+    eltern: int | None = None
+
+
+class OrdnerName(BaseModel):
+    name: str = Field(max_length=200)
+
+
+class Verschieben(BaseModel):
+    namen: list[str] = Field(min_length=1, max_length=1000)
+    ordner: int
+
+
+def _ordner_aendern(slug: str, aktion):
+    """Unter fall_sperre: Archivieren und Ordneränderungen laufen nicht gleichzeitig."""
+    with analysen.fall_sperre:
+        p = fall_ordner(slug)
+        try:
+            return aktion(p)
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except db.OrdnerBelegt:
+            raise HTTPException(409, "Der Ordner ist nicht leer. Bitte zuerst alle Dateien in einen "
+                                     "anderen Ordner verschieben und Unterordner löschen.")
+
+
+@router.post("/api/mandates/{slug}/ordner")
+def ordner_anlegen(slug: str, o: OrdnerNeu, request: Request):
+    oid = _ordner_aendern(slug, lambda p: db.ordner_neu(slug, o.name, o.eltern))
+    db.audit(nutzer(request), "ordner-neu", slug, o.name.strip())
+    return {"ok": True, "id": oid}
+
+
+@router.patch("/api/mandates/{slug}/ordner/{oid}")
+def ordner_umbenennen(slug: str, oid: int, o: OrdnerName, request: Request):
+    alt = _ordner_aendern(slug, lambda p: db.ordner_umbenennen(slug, oid, o.name))
+    db.audit(nutzer(request), "ordner-umbenennen", slug, f"{alt} → {o.name.strip()}")
+    return {"ok": True}
+
+
+@router.delete("/api/mandates/{slug}/ordner/{oid}")
+def ordner_loeschen(slug: str, oid: int, request: Request):
+    name = _ordner_aendern(slug, lambda p: db.ordner_loeschen(slug, oid, set(originale(p))))
+    db.audit(nutzer(request), "ordner-loeschen", slug, name)
+    return {"ok": True}
+
+
+@router.post("/api/mandates/{slug}/dokumente/verschieben")
+def dokumente_verschieben(slug: str, v: Verschieben, request: Request):
+    def aktion(p):
+        fehlt = set(v.namen) - set(originale(p))
+        if fehlt:
+            raise LookupError("Dokument nicht gefunden")
+        return db.verschieben(slug, sorted(set(v.namen)), v.ordner)
+    ziel = _ordner_aendern(slug, aktion)
+    db.audit(nutzer(request), "dokument-verschieben", slug,
+             f"{', '.join(sorted(set(v.namen)))} → {ziel}")
+    return {"ok": True}

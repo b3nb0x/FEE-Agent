@@ -190,9 +190,10 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
             convert_office(src, dokumente)  # bleibt als .csv
             out_txt = dokumente / (src.stem + ".csv")
         else:
-            return {"ok": False, "fehler": f"Nicht unterstützter Typ: {suffix}"}
+            return {"ok": False, "fehler": f"Nicht unterstützter Typ: {suffix}",
+                    "dateien": [dst.name]}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "fehler": str(e), "original": str(dst)}
+        return {"ok": False, "fehler": str(e), "original": str(dst), "dateien": [dst.name]}
 
     volltext = ""
     if out_txt.exists():
@@ -203,6 +204,8 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
     ok_anh = [r for r in ergebnisse if r.get("ok")]
 
     return {"ok": True, "original": str(dst), "volltext_datei": str(out_txt),
+            # alle abgelegten Originale, auch Anhänge, die nicht lesbar waren
+            "dateien": [dst.name, *(d for r in ergebnisse for d in r["dateien"])],
             "hinweis": hinweis,
             "methode": methode + (f" ({len(ok_anh)} Anhang/Anhänge verarbeitet)"
                                   if ok_anh else ""),

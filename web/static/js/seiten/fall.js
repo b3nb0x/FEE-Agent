@@ -12,7 +12,7 @@ import uebersicht from './fall/uebersicht.js';
 
 const BEREICHE = {
   uebersicht: ['Übersicht', uebersicht],
-  dokumente: ['Dokumente', dokumente],
+  dokumente: ['Dateien', dokumente],
   fristen: ['Fristen', fristen],
   ki: ['KI-Analyse', ki],
   schriftverkehr: ['Schriftverkehr', schriftverkehr],
@@ -33,7 +33,7 @@ export default async function fall(ctx) {
     throw new Error(`Der Fall „${slug}" ist nicht vorhanden oder archiviert.`);
   }
   const url = (...teile) => pfad('mandates', slug, ...teile);
-  const inhalt = await BEREICHE[name][1]({ ...ctx, slug, url });
+  const inhalt = await BEREICHE[name][1]({ ...ctx, slug, url, meta });
   const titel = h('h1', {}, meta.anzeigename || slug);
   const stammdaten = istAdmin() && h('details', {}, h('summary', {}, 'Stammdaten bearbeiten'),
     formular({}, async d => {

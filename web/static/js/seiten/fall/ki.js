@@ -1,4 +1,4 @@
-// KI-Analyse. Analysen starten nur hier, die KI-Fristsuche unter Dokumente; immer durch einen Klick.
+// KI-Analyse. Analysen starten nur hier, die KI-Fristsuche unter Dateien; immer durch einen Klick.
 import { bereich, datum, dialog, feld, formular, frage, h, istAdmin, karte, knopf, melde, meldeFehler,
   senden, tabelle } from '../../kern.js';
 

@@ -57,5 +57,15 @@ def test_analyse_startet_nie_automatisch():
     start = [p for p in JS if "'ki-fristen'" in p.read_text(encoding="utf-8")]
     assert [p.name for p in start] == ["dokumente.js"]
     text = start[0].read_text(encoding="utf-8")
-    assert text.count("kiFristen(") == 2 and "knopf('Fristen mit KI suchen', async () => {\n" \
-        "          await kiFristen(" in text
+    # Nur der Knopf im Menü „⋯" einer Datei startet die Suche
+    assert text.count("kiFristen(") == 2
+    assert re.search(r"knopf\('Fristen mit KI suchen', async \(\) => \{\s*zu\(\);\s*await kiFristen\(", text)
+
+
+def test_dateien_ohne_endgueltiges_loeschen():
+    """Ordner sind nur eine Zuordnung: Die Oberfläche löscht nie eine Datei."""
+    js = (WEB / "static" / "js" / "seiten" / "fall" / "dokumente.js").read_text(encoding="utf-8")
+    assert "'DELETE'" in js and js.count("'DELETE'") == 1 and "url('ordner', ordner.id), undefined, 'DELETE'" in js
+    for pflicht in ("Datei auswählen", "Verschieben nach …", "In den Papierkorb", "Wiederherstellen",
+                    "Noch keine Dateien. Ziehen Sie Dateien hierher"):
+        assert pflicht in js
