@@ -330,3 +330,10 @@ def test_ki_fristen_abbruch_speichert_nichts(client, monkeypatch):
     assert _warte(client, aid)["status"] == "abgebrochen"
     assert len(client.get("/api/mandates/tf/fristen").json()) == vorher
 
+
+
+def test_ki_riesige_zahl_verwirft_nur_diesen_vorschlag():
+    gut, weg = fristen.ki_pruefen(
+        '{"fristen": [{"zitat": "bis zum 15.03.2027 zu dem Antrag", "datum": "2027-03-15"},'
+        ' {"zitat": "innerhalb von zwei Wochen", "zahl": 1e999, "einheit": "woche"}]}', BRIEF, STAND)
+    assert [f["datum"] for f in gut] == ["2027-03-15"] and len(weg) == 1

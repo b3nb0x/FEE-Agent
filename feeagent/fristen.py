@@ -240,7 +240,7 @@ def _ki_eintrag(f, text: str, basis: date, stand: date) -> dict:
         einheit = _EINHEIT.get(str(f.get("einheit") or "").lower())
         try:
             zahl = int(f.get("zahl"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # z. B. 1e999 aus JSON
             zahl = 0
         if not einheit or not 1 <= zahl <= 999:
             raise ValueError("weder gültiges Datum noch gültige Dauer")
