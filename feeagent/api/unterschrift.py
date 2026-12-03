@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from .. import agent, analysen, datenschutz, db, unterschrift
 from .faelle import _archiv
-from .gemeinsam import fall_ordner, nutzer, require_admin, sauber
+from .gemeinsam import ID, fall_ordner, nutzer, require_admin, sauber
 
 router = APIRouter()
 
@@ -129,7 +129,7 @@ def code_abbrechen(slug: str, request: Request):
     return {"ok": True}
 
 
-def _widerruf_eintragen(slug: str, uid: int, request: Request) -> dict:
+def _widerruf_eintragen(slug: str, uid: ID, request: Request) -> dict:
     """Gilt nur für die Zukunft. Der Eintrag bleibt als Nachweis erhalten."""
     u = db.unterschrift(uid, slug)
     if not u:
@@ -142,7 +142,7 @@ def _widerruf_eintragen(slug: str, uid: int, request: Request) -> dict:
 
 
 @router.post("/api/mandates/{slug}/unterschriften/{uid}/widerrufen")
-def widerrufen(slug: str, uid: int, request: Request):
+def widerrufen(slug: str, uid: ID, request: Request):
     with analysen.fall_sperre:
         fall_ordner(slug)
         return _widerruf_eintragen(slug, uid, request)
@@ -167,7 +167,7 @@ def archiv_unterschriften(name: str, request: Request):
 
 
 @router.post("/api/archiv/{name}/unterschriften/{uid}/widerrufen")
-def archiv_widerrufen(name: str, uid: int, request: Request):
+def archiv_widerrufen(name: str, uid: ID, request: Request):
     """Ohne Wiederherstellen: Das Archivdatum und damit der Richtwert bleiben."""
     require_admin(request)
     with analysen.fall_sperre:  # nicht gleichzeitig wiederherstellen
@@ -175,7 +175,7 @@ def archiv_widerrufen(name: str, uid: int, request: Request):
 
 
 @router.get("/api/mandates/{slug}/unterschriften/{uid}/ansicht")
-def ansicht(slug: str, uid: int):
+def ansicht(slug: str, uid: ID):
     """Genaue Fassung mit Bild, auch zum Drucken."""
     fall_ordner(slug)
     u = db.unterschrift(uid, slug)
@@ -228,7 +228,7 @@ def text_neu(t: Text, request: Request):
 
 
 @router.post("/api/unterschrift-texte/{tid}/freigeben")
-def text_freigeben(tid: int, f: Freigabe, request: Request):
+def text_freigeben(tid: ID, f: Freigabe, request: Request):
     require_admin(request)
     t = next((t for t in db.unterschrift_texte() if t["id"] == tid), None)
     if not t:
@@ -242,7 +242,7 @@ def text_freigeben(tid: int, f: Freigabe, request: Request):
 
 
 @router.post("/api/unterschrift-texte/{tid}/deaktivieren")
-def text_deaktivieren(tid: int, request: Request):
+def text_deaktivieren(tid: ID, request: Request):
     """Beendet auch offene Codes zu diesem Text. Unterschriften bleiben erhalten."""
     require_admin(request)
     if not db.unterschrift_text_setzen(tid, "deaktivieren", nutzer(request)):

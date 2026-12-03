@@ -1,10 +1,11 @@
 /* Warme, ruhige Farben; alle Text-/Flächenpaare mit Kontrast AA (hell und dunkel) */
-:root { --bg:#f7f4ef; --flaeche:#fff; --rand:#e0d9ce; --text:#2a2420; --leise:#5f574e;
+/* --rand-feld: Rand von Feldern und Knöpfen, mindestens 3:1 zu allen Flächen (hell 3,1–3,8; dunkel 3,6–5,0) */
+:root { color-scheme:light dark; --rand-feld:#8c8275; --bg:#f7f4ef; --flaeche:#fff; --rand:#e0d9ce; --text:#2a2420; --leise:#5f574e;
         --akzent:#1d5e6b; --akzent-text:#fff; --akzent-hell:#e3f0f1; --rot:#b3261e; --gruen:#1b6e3c; --gelb:#fff3d1;
         --leiste:#efe9df; --schatten:0 1px 2px rgba(60,40,20,.06), 0 4px 14px rgba(60,40,20,.07);
         --neu:#dbe8fb; --laufend:#dcf1e3; --wartend:#fcefc7; --abgeschlossen:#ebe6df; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg:#1a1714; --flaeche:#24201c; --rand:#3f3830; --text:#f1ece5; --leise:#b9afa3;
+  :root { --rand-feld:#8f8679; --bg:#1a1714; --flaeche:#24201c; --rand:#3f3830; --text:#f1ece5; --leise:#b9afa3;
           --akzent:#7cc4d0; --akzent-text:#10292e; --akzent-hell:#1f3539; --rot:#ff8a80; --gruen:#7bd69a; --gelb:#3a3115;
           --leiste:#201c19; --schatten:0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
           --neu:#1e3350; --laufend:#1d3a28; --wartend:#45391a; --abgeschlossen:#38322c; }
@@ -14,7 +15,7 @@ a { color:var(--akzent); }
 [hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; }
 :focus-visible { outline:3px solid var(--akzent); outline-offset:2px; }
-main:focus { outline:none; }
+main:focus, h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus, h3[tabindex="-1"]:focus { outline:none; }
 .sprunglink { position:absolute; left:-999px; }
 .sprunglink:focus { left:8px; top:8px; padding:8px; background:var(--flaeche); z-index:20; }
 
@@ -26,8 +27,9 @@ body.angemeldet #rahmen { background:linear-gradient(to right, var(--leiste) 250
           border-right:1px solid var(--rand); }
 #spalte { grid-column:2; min-width:0; }
 .menueknopf, .kopf-name { display:none; }
-.suche { flex:1; max-width:560px; }
+.suche { flex:1; max-width:560px; display:flex; gap:6px; }
 .suche input { margin:0; background:var(--flaeche); border-radius:24px; padding:10px 16px; }
+.suche button { border-radius:24px; }
 .leiste-name { font-size:20px; font-weight:700; padding:4px 10px 12px; }
 #leiste ul { list-style:none; margin:0; padding:0; }
 #leiste a, .reiter a { display:flex; gap:10px; align-items:center; padding:9px 12px; border-radius:10px;
@@ -59,12 +61,13 @@ h2 { font-size:18px; margin:0 0 12px; }
 .rechts { margin-left:auto; }
 label { display:block; color:var(--leise); font-size:14px; }
 label.haken { display:flex; gap:8px; align-items:center; flex:0 0 auto; }
-input[type=checkbox], input[type=radio], label.haken input { width:20px; height:20px; margin:0; flex:none; }
+input[type=checkbox], input[type=radio], label.haken input { width:24px; height:24px; margin:0; flex:none; }
 input, select, textarea { width:100%; margin-top:4px; padding:9px; font:inherit; color:var(--text);
-         background:var(--bg); border:1px solid var(--rand); border-radius:8px; }
+         background:var(--bg); border:1px solid var(--rand-feld); border-radius:8px; }
+::placeholder { color:var(--leise); opacity:1; }
 textarea { min-height:120px; resize:vertical; margin-bottom:10px; }
 button, .knopf { display:inline-block; padding:9px 14px; font:inherit; cursor:pointer; color:var(--text);
-         background:var(--flaeche); border:1px solid var(--rand); border-radius:8px; text-decoration:none; }
+         background:var(--flaeche); border:1px solid var(--rand-feld); border-radius:8px; text-decoration:none; }
 button.haupt, .knopf.haupt { background:var(--akzent); border-color:var(--akzent); color:var(--akzent-text); }
 button.gefahr { color:var(--rot); border-color:var(--rot); }
 button:disabled { opacity:.5; cursor:not-allowed; }
@@ -103,7 +106,7 @@ th { color:var(--leise); font-size:13px; }
 
 /* Fälle als Karten-Liste */
 .fallliste { list-style:none; margin:0; padding:0; }
-.fallkarte { position:relative; padding:12px 56px 12px 0; border-bottom:1px solid var(--rand); }
+.fallkarte { position:relative; padding:12px 100px 12px 0; border-bottom:1px solid var(--rand); }
 .fallkarte:last-child { border-bottom:0; }
 .fallkarte > .menue { position:absolute; right:0; top:12px; }
 .fall-name { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
@@ -129,10 +132,17 @@ dialog { width:min(560px,94vw); color:var(--text); background:var(--flaeche); bo
 dialog::backdrop { background:rgba(0,0,0,.5); }
 dialog label { margin-bottom:12px; }
 dialog p { white-space:pre-line; }
+.dialogfehler { margin:0 0 12px; padding:10px 12px; border:2px solid var(--rot); border-radius:8px; color:var(--rot);
+                font-weight:600; overflow-wrap:anywhere; }
+.dialogfehler:empty { display:none; }
+/* Wert zum Abtippen: gut lesbar, mit einem Klick ganz markiert */
+.kurzname { color:var(--text); font:700 16px/1.5 ui-monospace,monospace; user-select:all; overflow-wrap:anywhere; }
 #meldungen { position:fixed; right:16px; bottom:16px; z-index:30; width:min(400px,90vw);
   pointer-events:none; /* verdeckte Knöpfe bleiben bedienbar */ }
-.meldung { margin-top:8px; padding:12px; background:var(--flaeche); border:2px solid var(--gruen);
-           border-radius:8px; overflow-wrap:anywhere; }
+.meldung { display:flex; gap:8px; align-items:flex-start; margin-top:8px; padding:12px; background:var(--flaeche);
+           border:2px solid var(--gruen); border-radius:8px; box-shadow:var(--schatten); pointer-events:auto; }
+.meldung-text { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-line; }
+.meldung button { flex:none; padding:4px 10px; }
 .meldung.fehler { border-color:var(--rot); }
 
 /* Dateien: Ordnerbaum links, Inhalt rechts; auf dem Handy untereinander */
@@ -150,10 +160,10 @@ button.ordner[aria-current] { background:var(--akzent); border-color:var(--akzen
 .brotkrumen { display:flex; flex-wrap:wrap; list-style:none; margin:0 0 8px; padding:0; font-size:14px; }
 .brotkrumen li + li::before { content:"›"; padding:0 8px; color:var(--leise); }
 .brotkrumen span { overflow-wrap:anywhere; }
-button.verweis { padding:0; border:0; background:none; color:var(--akzent); text-decoration:underline; font-size:inherit; }
+button.verweis { min-height:24px; padding:0; border:0; background:none; color:var(--akzent); text-decoration:underline; font-size:inherit; }
 .ordnerkopf { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; margin-bottom:8px; }
 .ordnerkopf h3 { margin:0; font-size:18px; overflow-wrap:anywhere; }
-.ablage { border:2px dashed var(--rand); border-radius:12px; padding:16px; margin:0 0 12px; text-align:center; }
+.ablage { border:2px dashed var(--rand-feld); border-radius:12px; padding:16px; margin:0 0 12px; text-align:center; }
 .ablage.ziehen { border-color:var(--akzent); background:var(--bg); }
 .ablage-titel { font-weight:600; margin:0 0 6px; }
 .werkzeugleiste { margin-top:12px; }
@@ -163,7 +173,7 @@ button.verweis { padding:0; border:0; background:none; color:var(--akzent); text
 .dateiliste .symbol { font-size:22px; }
 .dateiliste .datei { flex:1 1 200px; min-width:0; overflow-wrap:anywhere; }
 .menue { position:relative; }
-.menue > summary { list-style:none; padding:9px 14px; font-weight:700; border:1px solid var(--rand);
+.menue > summary { list-style:none; padding:9px 14px; font-weight:400; white-space:nowrap; border:1px solid var(--rand-feld);
                    border-radius:8px; background:var(--flaeche); }
 .menue > summary::-webkit-details-marker { display:none; }
 .menue-inhalt { position:absolute; right:0; z-index:10; display:flex; flex-direction:column; gap:4px;
@@ -191,6 +201,8 @@ button.verweis { padding:0; border:0; background:none; color:var(--akzent); text
   table.karten thead { display:none; }
   table.karten tr { display:block; padding:8px 0; border-bottom:1px solid var(--rand); }
   table.karten td { display:block; border:0; padding:3px 0; text-align:left; }
+  table.karten td[data-label]:not([data-label=""])::before { content:attr(data-label) ": "; color:var(--leise); font-size:13px; }
+  .fallkopf .rechts { margin-left:0; }
   .dateien { grid-template-columns:1fr; gap:12px; }
   .menue-inhalt { min-width:min(230px,80vw); }
 }

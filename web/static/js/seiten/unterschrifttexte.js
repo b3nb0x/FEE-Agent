@@ -64,6 +64,6 @@ export default async function unterschrifttexte({ lesen }) {
   return karte('Texte für Unterschriften',
     h('p', { class: 'leise' }, 'Vorlagen für Einwilligungen enthalten nur Platzhalter. Jeder Text braucht eine rechtliche '
       + 'Prüfung, und alle [[ ]] müssen ersetzt sein. Gespeicherte Texte ändern sich nie. Der Hinweis für '
-      + 'Online-Anfragen deckt vielleicht nicht das ganze Mandat ab.'),
+      + 'Online-Anfragen deckt vielleicht nicht den ganzen Fall ab.'),
     texte, form);
 }

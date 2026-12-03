@@ -46,7 +46,12 @@ services:
     <<: *schutz
     build: .
     init: true  # räumt beendete LibreOffice-Prozesse auf
+    # Ein übergroßes Dokument soll nicht den ganzen Rechner lahmlegen. /tmp zählt zum Speicher.
+    mem_limit: ${FEE_SPEICHER:-3g}
+    pids_limit: ${FEE_PROZESSE:-512}
+    cpus: ${FEE_CPUS:-2}
     environment:
+      TZ: ${FEE_ZEITZONE:-Europe/Berlin}  # Rechnungsdatum, Fristen „heute“
       FEE_TRUSTED_NETS: ${FEE_TRUSTED_NETS:?fehlt. Bitte in .env eintragen, siehe docs/INSTALLATION.md}
       FEE_PROXY_IP: ${FEE_DOCKER_PRAEFIX:-10.231.77}.18
       FEE_GATEWAY_IP: ${FEE_DOCKER_PRAEFIX:-10.231.77}.1

@@ -6,7 +6,7 @@ export async function loeschDialog(a, url, zusatz = []) {
   let kennung;
   const ok = await dialog('Fall endgültig löschen', [...zusatz,
     h('div', { class: 'warnung' }, h('strong', {}, 'Das lässt sich nicht rückgängig machen. '),
-      'Gelöscht werden alle Dokumente, Fristen, Notizen, Kontakte, Termine, Zeiten und Analysen. '
+      'Gelöscht werden alle Dateien, Fristen, Notizen, Kontakte, Termine, Zeiten und Analysen. '
       + 'Für übergebene Kopien in Paperless entsteht ein Löschauftrag. Er läuft im Hintergrund, und bis er erledigt '
       + 'ist, steht er in der Verwaltung. Kopien in Sicherungen, im beA-Posteingang, beim KI-Anbieter und aus der '
       + 'früheren Übergabe an Paperless bleiben bestehen.'),
@@ -14,15 +14,16 @@ export async function loeschDialog(a, url, zusatz = []) {
       + `(§ 50 BRAO). Richtwert (gerechnet ab Archivierung bzw. ab heute): ${datum(a.richtwert)}. Fälle mit Rechnungen sind `
       + '8 Jahre ab Ende des Rechnungsjahres gesperrt. Weitere Pflichten selbst prüfen.'),
     feld('Grund', 'grund', { required: true, optionen: [['', 'Bitte wählen'],
-      ['test', 'Test- oder Fehlanlage (kein echtes Mandat)'],
+      ['test', 'Test- oder Fehlanlage (kein echter Fall)'],
       ['geprueft', 'Aufbewahrungspflichten geprüft, keine steht entgegen']] }),
-    feld(`Zur Bestätigung den Kurznamen „${a.slug}" eintippen`, 'bestaetigung',
-      { required: true, autocomplete: 'off' }),
+    feld(['Tippen Sie zur Bestätigung den Kurznamen des Falls ein: ', h('strong', { class: 'kurzname' }, a.slug),
+      ' (so heißt der Ordner des Falls)'], 'bestaetigung', { required: true, autocomplete: 'off', autocapitalize: 'none' }),
   ], { ok: 'Endgültig löschen', klasse: 'gefahr',
     pruefe: async d => { ({ kennung } = await senden(url, d, url.startsWith('/api/archiv') ? 'DELETE' : 'POST')); } });
   if (!ok) return false;
   entwuerfe.delete(a.slug);
-  melde(`Fall gelöscht. Kennung im Protokoll: ${kennung}`);
+  // Bleibt stehen: Die Kennung ist der einzige Nachweis, den man sich notieren kann
+  melde(`Der Fall ist gelöscht. Löschkennung im Protokoll: ${kennung}`, false, { bleibt: true });
   return true;
 }
 
@@ -48,8 +49,9 @@ async function widerruf(a, ctx) {
 
 export default async function archiv(ctx) {
   const alle = await ctx.lesen('/api/archiv');
-  return h('div', {}, seitenkopf('Archiv', 'Abgeschlossene Fälle, die ins Archiv verschoben wurden. Sie bleiben '
-    + 'vollständig erhalten und lassen sich jederzeit wiederherstellen.'),
+  return h('div', {}, seitenkopf('Archiv', 'Fälle, die ins Archiv verschoben wurden. „Archivieren“ räumt einen Fall nur aus der '
+    + 'Fallliste: Er bleibt vollständig erhalten und lässt sich jederzeit wiederherstellen. Der Status '
+    + '„Abgeschlossen“ heißt dagegen nur, dass die Arbeit erledigt ist. Der Fall bleibt dann in der Fallliste.'),
     h('section', { class: 'karte offen' }, tabelle(['Fall', 'Archiviert am', ''], alle.map(a => [
       [h('strong', {}, a.anzeigename), h('div', { class: 'leise' }, a.slug)],
       datum(a.datum),
@@ -58,8 +60,8 @@ export default async function archiv(ctx) {
           await senden(pfad('archiv', a.name, 'wiederherstellen'));
           melde(`„${a.anzeigename}" wiederhergestellt`);
           ctx.neu();
-        }),
-        menue(`Weitere Aktionen für „${a.anzeigename}"`, knopf('Widerruf eintragen …', () => widerruf(a, ctx)),
+        }, '', a.anzeigename),
+        menue(`Aktionen für „${a.anzeigename}"`, knopf('Widerruf eintragen …', () => widerruf(a, ctx)),
           knopf('Endgültig löschen …', () => loeschen(a, ctx), 'gefahr'))),
-    ]), leer('🗄️', 'Das Archiv ist leer. Fälle kommen hierher, wenn Sie sie in der Fallliste über „⋯“ ins Archiv verschieben.'))));
+    ]), leer('🗄️', 'Das Archiv ist leer. Fälle kommen hierher, wenn Sie sie in der Fallliste über „Mehr“ oder im Fall selbst ins Archiv verschieben.'))));
 }

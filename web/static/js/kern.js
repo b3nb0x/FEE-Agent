@@ -18,6 +18,10 @@ export function h(tag, eig = {}, ...kinder) {
 // ---------------------------------------------------------------- Server
 
 export const zustand = { nutzer: null, abgemeldet: () => {} };
+// Zuletzt fokussiertes Element: Verschwindet es beim Neuaufbau, bekommt die Überschrift den Fokus
+let letzterFokus = null;
+document.addEventListener('focusin', e => { letzterFokus = e.target; });
+export const fokusFrei = () => !document.activeElement || document.activeElement === document.body;
 export const istAdmin = () => zustand.nutzer?.role === 'admin';
 export const pfad = (...teile) => '/api/' + teile.map(encodeURIComponent).join('/');
 
@@ -57,19 +61,45 @@ export const senden = (url, daten, method = 'POST') => anfrage(url, {
 
 // ---------------------------------------------------------------- Meldungen
 
-export function melde(text, fehler = false) {
-  const el = h('div', { class: 'meldung' + (fehler ? ' fehler' : '') }, text);
+// Fehler bleiben stehen, bis sie geschlossen werden. aktion = [Beschriftung, Funktion], z. B. „Rückgängig“.
+// imDialog: false für Meldungen aus dem Hintergrund (Upload), die nicht zum offenen Dialog gehören
+export function melde(text, fehler = false, { aktion, bleibt = fehler, imDialog = true } = {}) {
+  // Ein modaler Dialog verdeckt die Meldungen: Fehler dann im Dialog zeigen
+  const offen = fehler && imDialog && [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (offen) {
+    offen.querySelector('.dialogfehler')?.remove();
+    offen.querySelector('h2').after(h('p', { class: 'dialogfehler', role: 'alert' }, text));
+    return;
+  }
+  const weg = () => {
+    if (el.contains(document.activeElement)) document.getElementById('inhalt').focus({ preventScroll: true });
+    el.remove();
+  };
+  const el = h('div', { class: 'meldung' + (fehler ? ' fehler' : ''), role: fehler && 'alert' },
+    h('span', { class: 'meldung-text' }, text),
+    aktion && knopf(aktion[0], async () => { weg(); await aktion[1](); }),
+    h('button', { type: 'button', class: 'zu', 'aria-label': 'Meldung schließen', onclick: weg },
+      h('span', { 'aria-hidden': 'true' }, '✕')));
   document.getElementById('meldungen').append(el);
-  setTimeout(() => el.remove(), fehler ? 12000 : 5000);
+  if (bleibt) return;
+  // Nicht verschwinden, solange die Maus darauf steht oder ein Knopf darin den Fokus hat
+  let uhr;
+  const start = () => { clearTimeout(uhr); uhr = setTimeout(() => el.remove(), aktion ? 30000 : 5000); };
+  const halt = () => clearTimeout(uhr);
+  for (const [an, aus] of [['mouseenter', 'mouseleave'], ['focusin', 'focusout']]) {
+    el.addEventListener(an, halt);
+    el.addEventListener(aus, start);
+  }
+  start();
 }
 
 export function meldeFehler(e) {
   if (e.name !== 'AbortError') melde(e.message || 'Das hat nicht geklappt. Bitte erneut versuchen.', true);
 }
 
-// Knopf mit Doppelklick-Schutz und Fehlermeldung
-export function knopf(text, aktion, klasse = '') {
-  const b = h('button', { type: 'button', class: klasse, onclick: async () => {
+// Knopf mit Doppelklick-Schutz und Fehlermeldung. bezug unterscheidet gleichlautende Knöpfe für Vorlesehilfen.
+export function knopf(text, aktion, klasse = '', bezug) {
+  const b = h('button', { type: 'button', class: klasse, 'aria-label': bezug && `${text}: ${bezug}`, onclick: async () => {
     b.disabled = true;
     try { await aktion(); } catch (e) { meldeFehler(e); } finally {
       b.disabled = false;
@@ -87,7 +117,14 @@ export function formular(eig, aktion, ...kinder) {
     const b = form.querySelector('[type=submit]');
     if (b?.disabled) return;
     if (b) b.disabled = true;
-    try { await aktion(werte(form), form); } catch (f) { meldeFehler(f); }
+    form.querySelector('.dialogfehler')?.remove();
+    try { await aktion(werte(form), form); } catch (f) {
+      meldeFehler(f);
+      // Im Dialog: Der gesperrte Knopf hat den Fokus verloren, zurück ins erste Feld
+      if (form.closest('dialog') && !form.querySelector('input:focus, select:focus, textarea:focus')) {
+        form.querySelector('input:not([type=hidden]), select, textarea')?.focus();
+      }
+    }
     finally { if (b) b.disabled = false; }
   } }, ...kinder);
   return form;
@@ -152,7 +189,8 @@ export function tabelle(koepfe, zeilen, leer) {
   if (!zeilen.length) return typeof leer === 'string' ? h('p', { class: 'leise' }, leer) : leer;
   return h('table', { class: 'karten' },
     koepfe.some(Boolean) && h('thead', {}, h('tr', {}, koepfe.map(k => h('th', { scope: 'col' }, k)))),
-    h('tbody', {}, zeilen.map(z => h('tr', {}, z.map(zelle => h('td', {}, zelle))))));
+    // data-label: Auf dem Handy steht der Spaltenkopf vor jedem Wert (app.css)
+    h('tbody', {}, zeilen.map(z => h('tr', {}, z.map((zelle, i) => h('td', { 'data-label': koepfe[i] || '' }, zelle))))));
 }
 
 export const karte = (titel, ...inhalt) =>
@@ -167,15 +205,22 @@ export const seitenkopf = (titel, erklaerung, ...aktionen) => h('div', { class: 
 export const leer = (symbol, text, ...aktion) => h('div', { class: 'leer' },
   h('span', { class: 'leer-symbol', 'aria-hidden': 'true' }, symbol), h('p', {}, text), aktion);
 
-// Menü „⋯“ für seltene Aktionen. details ist nativ per Tastatur bedienbar; Esc und Klick daneben schließen.
+// „+ Neuer Fall“: Das Pluszeichen ist nur Zierde
+export const plus = text => [h('span', { 'aria-hidden': 'true' }, '+ '), text];
+
+// Menü „Mehr“ für seltene Aktionen. details ist nativ per Tastatur bedienbar; Esc, Klick daneben und
+// Weitergehen mit Tab schließen. beschriftung = worauf sich die Aktionen beziehen.
 export function menue(beschriftung, ...eintraege) {
   const zu = () => { m.open = false; m.firstChild.focus(); };
   const m = h('details', { class: 'menue',
     ontoggle: () => m.open && document.querySelectorAll('details.menue[open]')
       .forEach(x => { if (x !== m) x.open = false; }),
-    onkeydown: e => { if (e.key === 'Escape' && m.open) zu(); } },
-  h('summary', { 'aria-label': beschriftung, title: beschriftung }, '⋯'), h('div', { class: 'menue-inhalt' }, eintraege));
-  // Vor der Aktion schließen (Erfassungsphase): Der Fokus steht dann auf „⋯“, dorthin kehrt er aus Dialogen zurück
+    onkeydown: e => { if (e.key === 'Escape' && m.open) zu(); },
+    // Nur mit Ziel: Safari fokussiert Knöpfe beim Klick nicht, das Menü ginge sonst vor dem Klick zu
+    onfocusout: e => { if (e.relatedTarget && !m.contains(e.relatedTarget)) m.open = false; } },
+  h('summary', { 'aria-label': `Mehr: ${beschriftung}`, title: beschriftung },
+    'Mehr', h('span', { 'aria-hidden': 'true' }, ' ▾')), h('div', { class: 'menue-inhalt' }, eintraege));
+  // Vor der Aktion schließen (Erfassungsphase): Der Fokus steht dann auf „Mehr“, dorthin kehrt er aus Dialogen zurück
   m.lastChild.addEventListener('click', e => { if (e.target.closest('button, a')) zu(); }, true);
   return m;
 }
@@ -195,10 +240,23 @@ export const RECHTSGEBIETE = ['Arbeitsrecht', 'Erbrecht', 'Familienrecht', 'Miet
 export const entwuerfe = new Map();
 window.addEventListener('beforeunload', e => { if (entwuerfe.size) e.preventDefault(); });
 
+// Fokus auf die erste Überschrift, ohne dass die Seite springt
+export function fokusUeberschrift(el) {
+  const u = el.querySelector('h1, h2, h3');
+  if (!u) return;
+  u.setAttribute('tabindex', '-1');
+  u.focus({ preventScroll: true });
+}
+
 // Teil einer Seite, der sich einzeln neu laden lässt. Andere Formulare bleiben erhalten.
 export async function bereich(bauen) {
   const el = h('div');
-  const neu = async () => { el.replaceChildren(await bauen(neu)); };
+  const neu = async () => {
+    const drin = el.contains(letzterFokus);
+    el.replaceChildren(await bauen(neu));
+    // Auch nach einem Dialog: Sein Knopf ist weg, und der auslösende Knopf war gesperrt
+    if ((drin || !letzterFokus?.isConnected) && el.isConnected && fokusFrei()) fokusUeberschrift(el);
+  };
   await neu();
   return el;
 }

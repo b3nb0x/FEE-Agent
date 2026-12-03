@@ -183,3 +183,19 @@ def test_lokale_ki_bekommt_mehr_zeit(monkeypatch):
     for url in ("http://10.231.77.34:8080/v1", "https://api.example.com/v1"):
         agent.run_workflow("Frage", "", {"endpoint": url, "model": "m"}, darf_senden=lambda: True)
     assert set(zeiten[:5]) == {1800} and set(zeiten[5:]) == {600}
+
+
+def test_zeitzone_und_grenzen_fuer_fee_agent():
+    """Ohne Zeitzone gälte UTC: Rechnungsdatum und „heute fällig“ kippten zu spät."""
+    bau = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    assert "TZ=Europe/Berlin" in bau and " tzdata " in bau
+    agent = _block((REPO / "docker-compose.yml").read_text(encoding="utf-8"), "  fee-agent:")
+    assert "TZ: ${FEE_ZEITZONE:-Europe/Berlin}" in agent
+    for grenze in ("mem_limit: ${FEE_SPEICHER:-", "pids_limit: ${FEE_PROZESSE:-", "cpus: ${FEE_CPUS:-"):
+        assert grenze in agent
+
+
+def test_hsts_nur_im_https_block():
+    caddy = (REPO / "docker/caddy/Caddyfile").read_text(encoding="utf-8")
+    kopf = 'header Strict-Transport-Security "max-age=86400"'
+    assert caddy.count(kopf) == 1 and caddy.index(kopf) > caddy.index("https://{$FEE_ADRESSE} {")

@@ -12,6 +12,8 @@ MAX_UPLOAD = int(os.environ.get("FEE_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 
 UPLOAD_RAHMEN = 1024 * 1024  # Formular-Overhead zusätzlich zur Datei
 MAX_ANFRAGE = 64 * 1024  # Anmeldung und öffentliches Formular, ohne Login erreichbar
+MAX_JSON = 1024 * 1024  # alles ohne Datei
+MAX_AKTE = 2 * 1024 * 1024  # 200.000 Zeichen, als JSON bis zu sechs Bytes je Zeichen
 
 
 HEADER = {
@@ -47,8 +49,12 @@ KLEINE_GRENZEN = {"/api/anfrage": MAX_ANFRAGE, "/api/login": MAX_ANFRAGE,
 
 
 def _grenze(pfad: str) -> int:
+    """Die große Grenze gilt nur dort, wo eine Datei hochgeladen wird."""
     grenze = MAX_UPLOAD + UPLOAD_RAHMEN
-    return min(grenze, KLEINE_GRENZEN.get(pfad, grenze))
+    if pfad == "/api/kanzleirechnungen" or \
+            pfad.startswith("/api/mandates/") and pfad.endswith(("/documents", "/diktat")):
+        return grenze
+    return min(grenze, KLEINE_GRENZEN.get(pfad, MAX_AKTE if pfad.endswith("/akte") else MAX_JSON))
 
 
 def _anfrage_fehler(request):

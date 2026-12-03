@@ -61,7 +61,7 @@ export default async function status({ lesen }) {
         ...gesamt(s.zeit, s.gesamtsicherung)]),
       teil('Paperless', [
         ['Verbindung', p.stoerung ? schlecht(p.stoerung) : gut('erreichbar')],
-        ['Übergabe neuer Dokumente', p.angehalten ? schlecht('nach einer Wiederherstellung angehalten')
+        ['Übergabe neuer Dateien', p.angehalten ? schlecht('nach einer Wiederherstellung angehalten')
           : p.aktiv ? gut('eingeschaltet') : 'ausgeschaltet'],
         ...ZAHLEN.map(([k, text]) => [text, String(p.zahlen[k])]),
         ['Offene Löschaufträge', String(p.loeschungen_offen)]]));

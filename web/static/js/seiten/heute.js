@@ -1,5 +1,5 @@
 // Startseite: was heute wichtig ist. Nur lesen (/api/heute), jede Kachel führt zur passenden Seite.
-import { datum, euro, h, istAdmin, karte, knopf, leer, rest, seitenkopf, statusMarke, tabelle,
+import { datum, euro, h, istAdmin, karte, knopf, leer, plus, rest, seitenkopf, statusMarke, tabelle,
   zustand } from '../kern.js';
 import { anlegen } from './faelle.js';
 import { offen } from './status.js';
@@ -43,7 +43,7 @@ export default async function heute(ctx) {
     ? h('ul', { class: 'fallliste' }, d.zuletzt.map(f => h('li', { class: 'fallkarte' },
       h('div', { class: 'fall-name' }, h('a', { href: fall(f.slug) }, f.anzeigename), statusMarke(f.status)),
       h('div', { class: 'leise' }, `Zuletzt geändert am ${datum(f.zuletzt.slice(0, 10))}`))))
-    : leer('📁', 'Noch keine Fälle. Legen Sie den ersten Fall an.', knopf('+ Neuer Fall', anlegen, 'haupt')),
+    : leer('📁', 'Noch keine Fälle. Legen Sie den ersten Fall an.', knopf(plus('Neuer Fall'), anlegen, 'haupt')),
   d.zuletzt.length > 0 && h('p', {}, h('a', { href: '#/faelle' }, 'Alle Fälle ansehen')));
 
   const tag = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });

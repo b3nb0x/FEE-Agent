@@ -1,5 +1,5 @@
 // Zeiten, Rechnungsempfänger und Rechnungen
-import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, kosit, melde, menue, senden,
+import { bereich, datum, euro, feld, formular, frage, h, heute, istAdmin, karte, knopf, kosit, melde, menue, plus, senden,
   tabelle } from '../../kern.js';
 
 const stunden = min => `${(min / 60).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Std.`;
@@ -18,6 +18,7 @@ const zeiten = ({ url, lesen }, rechnungenNeu) => bereich(async neu => {
   return karte('Zeiten',
     formular({ class: 'zeile' }, async d => {
       await senden(url('zeiten'), { ...d, minuten: Number(d.minuten) });
+      melde('Zeit erfasst');
       await neu();
     }, feld('Datum', 'datum', { type: 'date', value: heute(), required: true }),
     feld('Minuten', 'minuten', { type: 'number', min: 1, max: 1440, required: true }),
@@ -28,8 +29,9 @@ const zeiten = ({ url, lesen }, rechnungenNeu) => bereich(async neu => {
       z.abgerechnet ? h('span', { class: 'gruen' }, 'Freigegeben') : istAdmin() && knopf('Löschen', async () => {
         if (!await frage('Zeit löschen', `${datum(z.datum)}: ${z.text}`, 'Löschen')) return;
         await senden(url('zeiten', z.id), undefined, 'DELETE');
+        melde('Zeit gelöscht');
         await neu();
-      })]), 'Noch keine Zeiten.'),
+      }, 'gefahr', `${datum(z.datum)} ${z.text}`)]), 'Noch keine Zeiten.'),
     h('p', { class: 'leise' }, `Offen: ${stunden(summe.offen_min)} · Freigegeben: ${stunden(summe.abgerechnet_min)}`),
     istAdmin() && summe.offen_min > 0 && knopf('Offene Zeiten für die Rechnung freigeben', async () => {
       if (!await frage('Zeiten freigeben', 'Freigegebene Zeiten lassen sich nicht mehr löschen.', 'Freigeben')) return;
@@ -127,8 +129,9 @@ function rechnungen({ url, lesen }, setzeNeu) {
     const alle = await lesen(url('rechnungen'));
     const zahlung = (r, status) => knopf(ALS[status], async () => {
       await senden(url('rechnungen', r.id, 'zahlung') + '?status=' + status);
+      melde(status === 'bezahlt' ? `Zahlung für Rechnung ${r.nummer} vermerkt` : `Rechnung ${r.nummer}: ${ZAHLUNG[status]}`);
       await neu();
-    });
+    }, '', `Rechnung ${r.nummer}`);
     const storno = r => knopf('Stornieren', async () => {
       const bezahlt = r.zahlstatus === 'bezahlt' ? '\nDie Rechnung ist bezahlt: Rückzahlung selbst veranlassen.' : '';
       if (!await frage('Rechnung stornieren', `Zu ${r.nummer} wird eine Stornorechnung mit neuer Nummer erstellt. `
@@ -148,8 +151,11 @@ function rechnungen({ url, lesen }, setzeNeu) {
         euro(r.art === 'storno' ? -r.betrag : r.betrag), status(r),
         kosit(r.kosit),
         h('div', { class: 'knoepfe' },
-          h('a', { class: 'knopf', href: url('rechnungen', r.id, 'druck'), target: '_blank', rel: 'noopener' }, 'Drucken'),
-          menue(`Weitere Aktionen für Rechnung ${r.nummer}`, knopf('XRechnung herunterladen', async () => {
+          h('a', { class: 'knopf', href: url('rechnungen', r.id, 'druck'), target: '_blank', rel: 'noopener',
+            'aria-label': `Drucken: Rechnung ${r.nummer}` }, 'Drucken'),
+          // Der häufigste Schritt steht sichtbar vor dem Menü
+          offenBearbeitbar(r) && r.zahlstatus !== 'bezahlt' && zahlung(r, 'bezahlt'),
+          menue(`Aktionen für Rechnung ${r.nummer}`, knopf('XRechnung herunterladen', async () => {
             const a = await fetch(url('rechnungen', r.id, 'xrechnung'));
             if (!a.ok) throw new Error((await a.json()).detail);
             const name = /filename="([^"]+)"/.exec(a.headers.get('content-disposition'))[1];
@@ -160,14 +166,17 @@ function rechnungen({ url, lesen }, setzeNeu) {
             setTimeout(() => URL.revokeObjectURL(ziel), 10000);
           }),
           // Storniert: erledigt; angerechnet: lehnt der Server ab (erst die Schlussrechnung stornieren)
-          offenBearbeitbar(r) && Object.keys(ZAHLUNG).filter(s => s !== (r.zahlstatus || 'offen'))
+          offenBearbeitbar(r) && Object.keys(ZAHLUNG)
+            .filter(s => s !== (r.zahlstatus || 'offen') && s !== 'bezahlt')
             .map(s => zahlung(r, s)),
           offenBearbeitbar(r) && storno(r)))]),
       'Noch keine Rechnungen.'),
-      alle.length > 0 && h('p', { class: 'leise' }, 'Unter „⋯“: XRechnung herunterladen (die Rechnung als '
-        + 'XML-Datei, die Behörden und viele Firmen verlangen), Zahlung vermerken und Stornieren.'),
+      alle.length > 0 && h('p', { class: 'leise' }, 'Unter „Mehr“: XRechnung herunterladen (die Rechnung als '
+        + 'XML-Datei, die Behörden und viele Firmen verlangen)' + (istAdmin() ? ', Mahnung vermerken und Stornieren.' : '.')),
+      !istAdmin() && h('p', { class: 'leise' }, 'Rechnungen erstellen, Zahlungen vermerken und Zeiten löschen darf '
+        + 'nur ein Admin.'),
       istAdmin() && h('details', { class: 'neu-rechnung', open: !alle.length },
-        h('summary', {}, '+ Neue Rechnung erstellen'), erstellen(url, alle, neu)));
+        h('summary', {}, plus('Neue Rechnung erstellen')), erstellen(url, alle, neu)));
   });
 }
 

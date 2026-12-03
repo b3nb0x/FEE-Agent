@@ -8,22 +8,31 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi import Path as FPath
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import analysen, db, headroom, ocr, paperless
+from .. import fristen as fee_fristen
 from .. import graph as fee_graph
 from .. import memory as fee_memory
 from ..schutz import upload_lesen
-from .gemeinsam import fall_ordner, nutzer, originale, volltext_datei
+from .gemeinsam import ID, fall_ordner, nutzer, originale, volltext_datei
 
 router = APIRouter()
 
 
-def _upload_ziel(slug: str, ordner: str) -> dict:
+WEG = "Der Fall wurde inzwischen archiviert oder gelöscht"
+
+
+def _ordner_liste(slug: str) -> list:
+    """Unter fall_sperre: Für einen archivierten oder gelöschten Fall entstehen keine Ordnerzeilen."""
+    with analysen.fall_sperre:
+        fall_ordner(slug)
+        return db.ordner_liste(slug)
+
+
+def _upload_ziel(alle: list, ordner: str) -> dict:
     """Ordner für neue Dateien: der gewählte, sonst (ungültig, Papierkorb) der Eingang."""
-    alle = db.ordner_liste(slug)
     return next((o for o in alle if str(o["id"]) == ordner.strip() and o["fest"] != "papierkorb"),
                 alle[0])
 
@@ -35,26 +44,37 @@ def upload_document(slug: str, request: Request, file: UploadFile = File(...),
     # filename sanitizen: "../../x" darf nicht aus der Temp-Datei ausbrechen
     safe_name = Path(file.filename or "").name or "upload"
     daten = upload_lesen(file)
-    ziel = _upload_ziel(slug, ordner)
+    ziel = _upload_ziel(_ordner_liste(slug), ordner)
     db.audit(nutzer(request), "dokument-upload", slug, f"{safe_name} → {ziel['name']}")
     vorher = set(originale(p))  # schon einsortierte identische Dateien nicht verschieben
     result = {}
-    with tempfile.TemporaryDirectory(prefix="fee_") as td:
-        tmp = Path(td) / safe_name
-        tmp.write_bytes(daten)
-        try:
-            result = headroom.run_heavy(ocr.process_document, tmp, p)
-            if result.get("ok"):
-                fee_graph.save(p)  # Wissensgraph nach neuem Dokument aktualisieren
-                # Fristen automatisch aus allen Dokumenten erkennen und eintragen
-                from .. import fristen as fee_fristen
-                fee_fristen.auto_eintragen(p, slug, db)
-        except RuntimeError as e:
-            result = {"ok": False, "fehler": str(e), "dateien": result.get("dateien")}
-    # Auch E-Mail-Anhänge und gespeicherte, aber unlesbare Originale landen im gewählten Ordner
-    if neu := [d for d in result.get("dateien") or [] if d not in vorher]:
-        with analysen.fall_sperre:  # der Ordner kann während der Texterkennung gelöscht worden sein
-            db.verschieben(slug, neu, _upload_ziel(slug, str(ziel["id"]))["id"])
+    try:
+        with tempfile.TemporaryDirectory(prefix="fee_") as td:
+            tmp = Path(td) / safe_name
+            tmp.write_bytes(daten)
+            try:
+                result = headroom.run_heavy(ocr.process_document, tmp, p)
+                if result.get("ok"):
+                    fee_graph.save(p)  # Wissensgraph nach neuem Dokument aktualisieren
+            except RuntimeError as e:
+                result = {"ok": False, "fehler": str(e), "dateien": result.get("dateien")}
+        # Der Fall kann während der Texterkennung archiviert oder gelöscht worden sein: dann
+        # nichts mehr in die Datenbank schreiben
+        if not p.exists():
+            raise FileNotFoundError(p)
+        if result.get("ok"):
+            # Fristen automatisch aus allen Dokumenten erkennen und eintragen. Ohne Sperre: liest alle
+            # Texte des Falls und würde sonst jede Dateiliste so lange aufhalten.
+            fee_fristen.auto_eintragen(p, slug, db)
+        with analysen.fall_sperre:
+            if not p.exists():
+                raise FileNotFoundError(p)
+            # Auch E-Mail-Anhänge und gespeicherte, aber unlesbare Originale landen im gewählten
+            # Ordner. Der kann inzwischen gelöscht sein: dann in den Eingang.
+            if neu := [d for d in result.get("dateien") or [] if d not in vorher]:
+                db.verschieben(slug, neu, _upload_ziel(db.ordner_liste(slug), str(ziel["id"]))["id"])
+    except FileNotFoundError:
+        raise HTTPException(409, WEG) from None
     if not result.get("ok"):
         return JSONResponse(status_code=422, content=result)
     return result
@@ -128,7 +148,7 @@ def dokument_text(slug: str, name: str, request: Request):
 
 def _ordner_von(slug: str, docs) -> dict:
     """Name → Ordner-ID. Ohne (gültige) Zuordnung: Eingang."""
-    alle = db.ordner_liste(slug)
+    alle = _ordner_liste(slug)
     ids = {o["id"] for o in alle}
     zu = db.zuordnung(slug)
     return {f.name: zu[f.name] if zu.get(f.name) in ids else alle[0]["id"] for f in docs}
@@ -138,10 +158,7 @@ def _ordner_von(slug: str, docs) -> dict:
 def ordner_baum(slug: str):
     p = fall_ordner(slug)
     zaehler = Counter(_ordner_von(slug, originale(p).values()).values())
-    return [{**o, "anzahl": zaehler[o["id"]]} for o in db.ordner_liste(slug)]
-
-
-ID = Annotated[int, FPath(ge=1, le=2**63 - 1)]  # größere IDs ließen SQLite überlaufen (500)
+    return [{**o, "anzahl": zaehler[o["id"]]} for o in _ordner_liste(slug)]
 
 
 class OrdnerNeu(BaseModel):

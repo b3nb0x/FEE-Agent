@@ -32,9 +32,9 @@ export default function paperless({ lesen }) {
     const umschalten = async () => {
       if (!await frage(s.aktiv ? 'Übergabe ausschalten?' : 'Übergabe einschalten?', s.aktiv
         ? 'Es wird nichts Neues mehr gesendet. Vorhandene Kopien bleiben in Paperless. Offene Löschungen laufen weiter.'
-        : 'Jedes neue Dokument geht dann automatisch mit seinem ganzen Inhalt an Paperless auf diesem Server, auch '
+        : 'Jede neue Datei geht dann automatisch mit ihrem ganzen Inhalt an Paperless auf diesem Server, auch '
           + 'E-Mail-Anhänge, beA-Nachrichten und Rechnungen an die Kanzlei. Auch Suchbegriffe gehen dorthin. Namen von '
-          + 'Fällen und Dateien werden nicht übertragen. Vorhandene Dokumente übergibst du einzeln.',
+          + 'Fällen und Dateien werden nicht übertragen. Vorhandene Dateien übergeben Sie einzeln.',
       s.aktiv ? 'Ausschalten' : 'Einschalten', 'haupt')) return;
       await senden('/api/paperless/aktiv', { aktiv: !s.aktiv }, 'PUT');
       melde(s.aktiv ? 'Übergabe ausgeschaltet' : 'Übergabe eingeschaltet');
@@ -42,13 +42,13 @@ export default function paperless({ lesen }) {
     };
     return karte('Paperless',
       h('p', { class: 'leise' }, 'Paperless bekommt eine Kopie. Das Original bleibt immer in FEE-Agent. Übergeben wird '
-        + 'der ganze Inhalt der Dokumente.'),
-      h('p', { role: 'status' }, 'Übergabe neuer Dokumente: ', s.aktiv
+        + 'der ganze Inhalt der Dateien.'),
+      h('p', { role: 'status' }, 'Übergabe neuer Dateien: ', s.aktiv
         ? h('span', { class: 'gruen' }, 'eingeschaltet') : 'ausgeschaltet',
       s.fehler && [' · ', h('span', { class: 'rot' }, s.fehler)]),
       s.angehalten && h('div', { class: 'warnung' }, h('p', {}, '⚠️ Diese Datenbank stammt aus einer Sicherung. Es wird '
-        + 'weder gesendet noch gelöscht. Starte zuerst einen Abgleich. Mit „Fortsetzen“ laufen offene Löschungen '
-        + 'wieder. Das Senden schaltest du danach getrennt ein. Bei einer Probe-Wiederherstellung nicht fortsetzen.'),
+        + 'weder gesendet noch gelöscht. Starten Sie zuerst einen Abgleich. Mit „Fortsetzen“ laufen offene Löschungen '
+        + 'wieder. Das Senden schalten Sie danach getrennt ein. Bei einer Probe-Wiederherstellung nicht fortsetzen.'),
       knopf('Fortsetzen', async () => {
         if (!await frage('Wirklich fortsetzen?', 'FEE-Agent löscht dann in Paperless alle Kopien, für die ein '
           + 'Löschauftrag offen ist.', 'Fortsetzen')) return;

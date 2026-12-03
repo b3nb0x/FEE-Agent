@@ -193,7 +193,7 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
             return {"ok": False, "fehler": f"Nicht unterstützter Typ: {suffix}",
                     "dateien": [dst.name]}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "fehler": str(e), "original": str(dst), "dateien": [dst.name]}
+        return {"ok": False, "fehler": str(e), "original": dst.name, "dateien": [dst.name]}
 
     volltext = ""
     if out_txt.exists():
@@ -203,7 +203,8 @@ def process_document(src: Path, mandate_dir: Path) -> dict:
     ergebnisse = [process_document(a, mandate_dir) for a in anhaenge]
     ok_anh = [r for r in ergebnisse if r.get("ok")]
 
-    return {"ok": True, "original": str(dst), "volltext_datei": str(out_txt),
+    # Nur Namen: Die Antwort geht an den Browser, Serverpfade gehören dort nicht hin
+    return {"ok": True, "original": dst.name, "volltext_datei": out_txt.name,
             # alle abgelegten Originale, auch Anhänge, die nicht lesbar waren
             "dateien": [dst.name, *(d for r in ergebnisse for d in r["dateien"])],
             "hinweis": hinweis,

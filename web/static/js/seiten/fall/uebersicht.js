@@ -43,8 +43,9 @@ const kontakte = ({ url, lesen }) => bereich(async neu => karte('Kontakte',
       if (!await frage('Kontakt löschen', `„${k.name}" löschen?\nDer Kontakt fehlt dann auch in der `
         + 'Kollisionsprüfung.', 'Löschen')) return;
       await senden(url('kontakte', k.id), undefined, 'DELETE');
+      melde(`Kontakt „${k.name}" gelöscht`);
       await neu();
-    })]), 'Noch keine Kontakte. Mandant und Gegner eintragen, damit Kollisionen erkannt werden.'),
+    }, 'gefahr', k.name)]), 'Noch keine Kontakte. Mandant und Gegner eintragen, damit Kollisionen erkannt werden.'),
   formular({ class: 'zeile' }, async d => {
     const r = await senden(url('kontakte'), d);
     await neu();
@@ -54,13 +55,14 @@ const kontakte = ({ url, lesen }) => bereich(async neu => karte('Kontakte',
         h('ul', {}, r.kollision.map(k => h('li', {}, `${k.name} ist ${k.rolle} in „${k.mandate}"`)))),
       { ok: 'Verstanden' });
     }
+    melde(`Kontakt „${d.name.trim()}" hinzugefügt`);
   }, feld('Rolle', 'rolle', { optionen: ROLLEN }),
   feld('Name', 'name', { required: true, maxlength: 200 }),
   feld('Telefon, E-Mail oder Anschrift', 'kontakt', { maxlength: 300 }),
   h('button', { type: 'submit' }, 'Hinzufügen'))));
 
 const notizen = ({ url, lesen }) => bereich(async neu => karte('Notizen und Telefonate',
-  formular({ class: 'zeile' }, async d => { await senden(url('notes'), d); await neu(); },
+  formular({ class: 'zeile' }, async d => { await senden(url('notes'), d); melde('Notiz hinzugefügt'); await neu(); },
     feld('Art', 'typ', { optionen: NOTIZEN }),
     feld('Text', 'inhalt', { required: true }),
     h('button', { type: 'submit' }, 'Hinzufügen')),
@@ -69,12 +71,13 @@ const notizen = ({ url, lesen }) => bereich(async neu => karte('Notizen und Tele
     knopf('Löschen', async () => {
       if (!await frage('Notiz löschen', 'Die Notiz wird endgültig gelöscht.', 'Löschen')) return;
       await senden(url('notes', n.id), undefined, 'DELETE');
+      melde('Notiz gelöscht');
       await neu();
-    })]), 'Noch keine Notizen.')));
+    }, 'gefahr', n.inhalt.slice(0, 60))]), 'Noch keine Notizen.')));
 
 const portal = ({ url }) => karte('Mandantenportal',
   h('p', { class: 'leise' }, 'Der Link zeigt ohne Anmeldung den Abschnitt „Sachverhalt" und geprüfte Fristen. '
-    + 'Er gilt 30 Tage. Öffne ihn vor dem Verschicken selbst.'),
+    + 'Er gilt 30 Tage. Öffnen Sie ihn vor dem Verschicken selbst.'),
   h('div', { class: 'knoepfe' },
     knopf('Portal-Link anzeigen', async () => {
       const r = await senden(url('portal'));
@@ -88,6 +91,18 @@ const portal = ({ url }) => karte('Mandantenportal',
       melde('Portal-Link gesperrt');
     }, 'gefahr')));
 
+// Nur im noch leeren Fall. Verschwindet beim nächsten Öffnen der Übersicht, sobald etwas eingetragen ist.
+async function naechsteSchritte({ slug, url, lesen }) {
+  const [k, d] = await Promise.all([lesen(url('kontakte')), lesen(url('dokumente'))]);
+  if (k.length || d.length) return null;
+  const zu = (bereich, text) => h('a', { href: `#/fall/${encodeURIComponent(slug)}/${bereich}` }, text);
+  return karte('Nächste Schritte', h('ol', {},
+    h('li', {}, 'Mandant und Gegner weiter unten unter „Kontakte“ eintragen'),
+    h('li', {}, zu('dokumente', 'Dateien hochladen')),
+    h('li', {}, zu('fristen', 'Fristen eintragen'))));
+}
+
 export default async function uebersicht(ctx) {
-  return h('div', {}, await Promise.all([akte(ctx), kontakte(ctx), notizen(ctx)]), istAdmin() && portal(ctx));
+  return h('div', {}, await Promise.all([naechsteSchritte(ctx).catch(() => null), akte(ctx), kontakte(ctx), notizen(ctx)]),
+    istAdmin() && portal(ctx));
 }

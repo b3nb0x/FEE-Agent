@@ -1,6 +1,6 @@
 // Fallübersicht, nach Rechtsgebiet gruppiert
 import { loeschDialog } from './archiv.js';
-import { datum, dialog, feld, frage, h, istAdmin, knopf, leer, melde, menue, pfad, RECHTSGEBIETE, rest,
+import { datum, dialog, feld, frage, h, heute, istAdmin, knopf, leer, melde, menue, pfad, plus, RECHTSGEBIETE, rest,
   seitenkopf, senden, STATUS, statusMarke } from '../kern.js';
 
 const filter = { text: '', status: '' };  // bleibt beim Zurückkehren erhalten
@@ -18,28 +18,31 @@ export async function anlegen() {
     feld('Name, z. B. Mustermann ./. Vermieter', 'anzeigename', { required: true, maxlength: 100,
       oninput: e => {
         const k = e.target.form.elements.slug;
-        if (!k.dataset.eigen) k.value = kurzname(e.target.value);
+        // Name nur aus Sonderzeichen: trotzdem einen brauchbaren Vorschlag machen
+        if (!k.dataset.eigen) k.value = kurzname(e.target.value) || (e.target.value.trim() ? `fall-${heute().replaceAll('-', '')}` : '');
       } }),
     feld('Rechtsgebiet', 'rechtsgebiet', { maxlength: 50, list: 'rechtsgebiete' }), gebietsliste(),
-    feld('Kurzname (Ordnername, später nicht änderbar)', 'slug', { required: true, maxlength: 80,
-      pattern: '[A-Za-z0-9_\\-]+', title: 'Buchstaben ohne Umlaute, Ziffern, - und _',
+    feld('Kurzname (wird automatisch vorgeschlagen; so heißt der Ordner des Falls, später nicht änderbar)', 'slug', { required: true, maxlength: 80,
+      pattern: '[A-Za-z0-9_\\-]+', title: 'Nur Buchstaben ohne Umlaute, Ziffern, - und _',
       oninput: e => { e.target.dataset.eigen = '1'; } }),
   ], { ok: 'Anlegen', pruefe: async d => { ({ slug } = await senden('/api/mandates', d)); } });
   if (ok) location.hash = '#/fall/' + encodeURIComponent(slug);
 }
 
-async function archivieren(m, ctx) {
+// Umkehrbar, deshalb nicht rot. danach(): Liste neu laden oder zur Fallliste wechseln
+export async function archivieren(m, danach) {
   if (!await frage('Fall archivieren', `„${m.anzeigename}" ins Archiv verschieben?\n`
-    + 'Er lässt sich dort wiederherstellen.', 'Archivieren')) return;
+    + 'Der Fall bleibt vollständig erhalten. Ein Admin kann ihn im Archiv jederzeit wiederherstellen.',
+  'Archivieren', 'haupt')) return;
   try { await senden(pfad('mandates', m.slug), undefined, 'DELETE'); }
   catch (e) {
     if (e.status !== 409 || !/offene Frist/.test(e.message)) throw e;
     if (!await frage('Offene Fristen', `⚠️ ${e.message}.\nSie bleiben in der Wiedervorlage.`,
-      'Trotzdem archivieren')) return;
+      'Trotzdem archivieren', 'haupt')) return;
     await senden(pfad('mandates', m.slug) + '?trotzdem=true', undefined, 'DELETE');
   }
   melde(`„${m.anzeigename}" archiviert`);
-  ctx.neu();
+  danach();
 }
 
 const zeile = (m, ctx) => h('li', { class: 'fallkarte' },
@@ -52,8 +55,8 @@ const zeile = (m, ctx) => h('li', { class: 'fallkarte' },
       : h('span', { class: 'leise' }, h('span', { 'aria-hidden': 'true' }, '⏰ '), 'Keine offene Frist'),
     h('span', { class: 'leise' }, h('span', { 'aria-hidden': 'true' }, '📄 '),
       `${m.dokumente} ${m.dokumente === 1 ? 'Datei' : 'Dateien'} · ${m.fristen_offen} offene ${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}`)),
-  istAdmin() && menue(`Weitere Aktionen für „${m.anzeigename}"`,
-    knopf('Ins Archiv verschieben …', () => archivieren(m, ctx)),
+  istAdmin() && menue(`Aktionen für „${m.anzeigename}"`,
+    knopf('Ins Archiv verschieben …', () => archivieren(m, ctx.neu)),
     knopf('Endgültig löschen …', async () => {
       const zusatz = m.fristen_offen ? [h('p', { class: 'rot' }, `⚠️ Der Fall hat ${m.fristen_offen} offene `
         + `${m.fristen_offen === 1 ? 'Frist' : 'Fristen'}. Sie werden mitgelöscht.`)] : [];
@@ -64,6 +67,7 @@ const zeile = (m, ctx) => h('li', { class: 'fallkarte' },
 export default async function faelle(ctx) {
   const alle = await ctx.lesen('/api/mandates');
   const liste = h('div');
+  const treffer = h('p', { class: 'leise', role: 'status' });
   const zeige = () => {
     const q = filter.text.trim().toLowerCase();
     const gruppen = Map.groupBy
@@ -74,6 +78,8 @@ export default async function faelle(ctx) {
       return (!filter.status || m.status === filter.status)
         && [m.slug, m.anzeigename, m.aktenzeichen, m.rechtsgebiet].join(' ').toLowerCase().includes(q);
     }
+    const n = [...gruppen.values()].reduce((s, g) => s + g.length, 0);
+    treffer.textContent = q || filter.status ? `${n} von ${alle.length} ${alle.length === 1 ? 'Fall' : 'Fällen'} angezeigt` : '';
     const namen = [...gruppen.keys()].sort((a, b) => !a - !b || a.localeCompare(b, 'de'));
     liste.replaceChildren(...namen.map(g => h('details', { class: 'karte offen', open: !zu.has(g),
       ontoggle: e => (e.target.open ? zu.delete(g) : zu.add(g)) },
@@ -85,12 +91,13 @@ export default async function faelle(ctx) {
   };
   zeige();
   return h('div', {},
-    seitenkopf('Fälle', 'Alle laufenden Mandate, sortiert nach Rechtsgebiet. Klicken Sie auf einen Fall, um seine '
-      + 'Dateien, Fristen und Abrechnung zu sehen.', knopf('+ Neuer Fall', anlegen, 'haupt gross')),
+    seitenkopf('Fälle', 'Alle Fälle, sortiert nach Rechtsgebiet. Klicken Sie auf einen Fall, um seine '
+      + 'Dateien, Fristen und Abrechnung zu sehen.', knopf(plus('Neuer Fall'), anlegen, 'haupt gross')),
     h('div', { class: 'zeile' },
       feld('Filtern nach Name, Aktenzeichen oder Rechtsgebiet', 'filter', { type: 'search',
         value: filter.text, oninput: e => { filter.text = e.target.value; zeige(); } }),
       feld('Status', 'status', { optionen: [['', 'Alle'], ...STATUS], value: filter.status,
         onchange: e => { filter.status = e.target.value; zeige(); } })),
-    liste);
+    treffer, liste,
+    !istAdmin() && alle.length > 0 && h('p', { class: 'leise' }, 'Fälle archivieren oder löschen darf nur ein Admin.'));
 }

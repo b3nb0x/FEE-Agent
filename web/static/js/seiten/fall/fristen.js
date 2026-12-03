@@ -46,19 +46,25 @@ const fristenliste = ({ url, lesen }) => bereich(async neu => {
       [f.text, f.text.startsWith('auto:') && h('div', { class: 'rot' }, '⚠️ Ungeprüft: mit dem Original vergleichen'),
         hinweis193(f)],
       h('div', { class: 'knoepfe' }, f.erledigt
-        ? knopf('Wieder öffnen', async () => { await senden(url('fristen', f.id, 'oeffnen')); await neu(); })
-        : [knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }),
+        ? knopf('Wieder öffnen', async () => {
+          await senden(url('fristen', f.id, 'oeffnen'));
+          melde('Frist wieder geöffnet');
+          await neu();
+        }, '', f.text)
+        : [knopf('Bearbeiten', async () => { if (await fristBearbeiten(f)) await neu(); }, '', f.text),
           knopf('Erledigt', async () => {
             if (!await frage('Frist erledigt?', `${datum(f.datum)}: ${f.text}`, 'Erledigt', 'haupt')) return;
             await senden(url('fristen', f.id, 'erledigt'));
+            melde('Frist als erledigt vermerkt');
             await neu();
-          })])]), 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.'));
+          }, '', f.text)])]), 'Keine offenen Fristen. Das ersetzt keine eigene Fristenkontrolle.'));
 });
 
 // Ohne slug: Termine ohne Zuordnung anlegen, alle anzeigen
 export const termine = ({ slug = '', lesen }) => bereich(async neu => karte('Termine',
   formular({ class: 'zeile' }, async d => {
     await senden('/api/termine', { ...d, mandate: slug });
+    melde('Termin eingetragen');
     await neu();
   }, feld('Datum', 'datum', { type: 'date', required: true }),
   feld('Uhrzeit (optional)', 'uhrzeit', { type: 'time' }),
@@ -70,8 +76,9 @@ export const termine = ({ slug = '', lesen }) => bereich(async neu => karte('Ter
     knopf('Löschen', async () => {
       if (!await frage('Termin löschen', `${datum(t.datum)}: ${t.titel}`, 'Löschen')) return;
       await senden(pfad('termine', t.id), undefined, 'DELETE');
+      melde('Termin gelöscht');
       await neu();
-    })]), 'Keine Termine.')));
+    }, 'gefahr', t.titel)]), 'Keine Termine.')));
 
 export default async function fristen(ctx) {
   return h('div', {}, await Promise.all([ortHinweis(ctx.lesen), fristenliste(ctx), termine(ctx)]));

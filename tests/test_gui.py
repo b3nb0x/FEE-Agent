@@ -57,7 +57,7 @@ def test_analyse_startet_nie_automatisch():
     start = [p for p in JS if "'ki-fristen'" in p.read_text(encoding="utf-8")]
     assert [p.name for p in start] == ["dokumente.js"]
     text = start[0].read_text(encoding="utf-8")
-    # Nur der Knopf im Menü „⋯" einer Datei startet die Suche
+    # Nur der Knopf im Menü „Mehr" einer Datei startet die Suche
     assert text.count("kiFristen(") == 2
     knopf_ = re.search(r"knopf\('Fristen mit KI suchen', async \(\) => \{\s*await kiFristen\(", text)
     assert knopf_ and text.rfind("menue(", 0, knopf_.start()) > text.rfind("});", 0, knopf_.start())

@@ -38,7 +38,7 @@ export default function autosicherung({ lesen, aktiv }) {
     const schluesselSpeichern = async text => {
       const k = await senden('/api/sicherung/schluessel/pruefen', { text });
       const r = await dialog('Fingerabdruck vergleichen', [
-        h('p', {}, 'Vergleiche jedes Zeichen mit dem Fingerabdruck auf dem Schlüsselgerät:'),
+        h('p', {}, 'Vergleichen Sie jedes Zeichen mit dem Fingerabdruck auf dem Schlüsselgerät:'),
         h('pre', { tabindex: 0, role: 'region', 'aria-label': 'Fingerabdruck' }, gruppen(k.fingerabdruck)),
         h('p', {}, `Der Schlüssel ist ${gueltig(k.ablauf)}.`),
         h('div', { class: 'warnung' }, 'Speichern schaltet die Automatik aus. Danach ist ein neuer Kontrollcode '
@@ -67,8 +67,8 @@ export default function autosicherung({ lesen, aktiv }) {
       const { nachricht, bis } = await senden('/api/sicherung/code');
       const adresse = URL.createObjectURL(new Blob([nachricht], { type: 'text/plain' }));
       await dialog('Verschlüsselter Kontrollcode', [
-        h('p', {}, `Entschlüssele die Nachricht auf dem Schlüsselgerät und gib den Code hier bis ${zeit(bis)} ein. `
-          + 'Du hast fünf Versuche.'),
+        h('p', {}, `Entschlüsseln Sie die Nachricht auf dem Schlüsselgerät und geben Sie den Code hier bis ${zeit(bis)} ein. `
+          + 'Sie haben fünf Versuche.'),
         h('pre', { tabindex: 0, role: 'region', 'aria-label': 'Verschlüsselte Nachricht' }, nachricht),
         h('p', {}, h('a', { class: 'knopf', href: adresse, download: 'fee-kontrollcode.asc' }, 'Als Datei speichern'))],
       { ok: 'Fertig' });
@@ -115,7 +115,7 @@ export default function autosicherung({ lesen, aktiv }) {
             : 'Schlüssel einfügen'), schluesselForm)),
         schritt(3, 'Kontrollcode', s.bestaetigt_am > 0,
           h('p', {}, s.bestaetigt_am ? `Zuletzt geprüft: ${zeit(s.bestaetigt_am)}`
-            : 'Zeigt, dass du mit dem privaten Schlüssel wirklich entschlüsseln kannst.'),
+            : 'Zeigt, dass Sie mit dem privaten Schlüssel wirklich entschlüsseln können.'),
           s.fingerabdruck && knopf('Neuen Code erzeugen', codeErzeugen),
           s.code_offen && formular({ class: 'zeile' }, async d => {
             try { await senden('/api/sicherung/code/pruefen', { code: d.code }); }

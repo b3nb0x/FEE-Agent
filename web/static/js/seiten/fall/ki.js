@@ -47,10 +47,10 @@ export default async function ki({ slug, url, lesen, signal }) {
         verfolge(a.id);
       }, 'gefahr'),
       a.ergebnis && [h('div', { class: 'warnung' }, 'KI-Ergebnis. Fundstellen, Fristen und Schlussfolgerungen selbst prüfen.'),
-        h('pre', { tabindex: 0 }, a.ergebnis)],
+        h('pre', { tabindex: 0, role: 'region', 'aria-label': 'KI-Ergebnis' }, a.ergebnis)],
       a.phasen.map(p => h('details', {},
         h('summary', {}, 'Zwischenergebnis: ' + (Object.fromEntries(SCHRITTE)[p.name] || p.name)),
-        h('pre', { tabindex: 0 }, p.output))));
+        h('pre', { tabindex: 0, role: 'region', 'aria-label': 'Zwischenergebnis' }, p.output))));
   }
 
   const liste = { neu: async () => {} };
@@ -134,8 +134,8 @@ export default async function ki({ slug, url, lesen, signal }) {
     const offen = istAdmin() && st.verlauf.some(f => !f.widerrufen_am);
 
     return h('div', {},
-      karte('Neue Analyse', h('p', { class: 'leise' }, 'Die Analyse läuft im Hintergrund weiter, auch wenn du die '
-        + 'Seite verlässt. Das Ergebnis wird im Fall gespeichert.'), start),
+      karte('Neue Analyse', h('p', { class: 'leise' }, 'Die Analyse läuft im Hintergrund weiter, auch wenn Sie die '
+        + 'Seite verlassen. Das Ergebnis wird im Fall gespeichert.'), start),
       karte('Cloud-KI in diesem Fall',
         h('p', { role: 'status' }, st.aktiv ? [h('span', { class: 'gruen' }, 'Freigegeben: '), ort(st)]
           : [h('span', { class: 'rot' }, 'Nicht freigegeben. '), cloud.grund || `Eingerichtet: ${ort(cloud)}`]),

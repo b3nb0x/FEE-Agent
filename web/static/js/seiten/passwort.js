@@ -7,8 +7,8 @@ export default function passwort({ fertig, abmelden }) {
   const neu = { type: 'password', required: true, minlength: 12, autocomplete: 'new-password' };
   return h('section', { class: 'karte schmal' },
     h('h1', {}, pflicht ? 'Eigenes Passwort festlegen' : 'Passwort ändern'),
-    h('p', { class: 'leise' }, pflicht && 'Erst danach kannst du FEE-Agent nutzen. ',
-      'Mindestens 12 Zeichen, am besten mehrere Wörter. Auf anderen Geräten wirst du abgemeldet.'),
+    h('p', { class: 'leise' }, pflicht && 'Erst danach können Sie FEE-Agent nutzen. ',
+      'Mindestens 12 Zeichen, am besten mehrere Wörter. Auf anderen Geräten werden Sie abgemeldet.'),
     formular({}, async (d, form) => {
       if (d.neu !== d.wiederholt) throw new Error('Die neuen Passwörter sind verschieden.');
       const nutzer = await senden('/api/passwort', { bisher: d.bisher, neu: d.neu });

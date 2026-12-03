@@ -1,6 +1,6 @@
 // Ein Fall. Adresse: #/fall/<Kurzname>/<Bereich>
-import { feld, formular, h, istAdmin, melde, pfad, senden, STATUS, statusMarke } from '../kern.js';
-import { gebietsliste } from './faelle.js';
+import { feld, formular, h, istAdmin, knopf, melde, pfad, senden, STATUS, statusMarke } from '../kern.js';
+import { archivieren, gebietsliste } from './faelle.js';
 import abrechnung from './fall/abrechnung.js';
 import dokumente from './fall/dokumente.js';
 import einwilligungen from './fall/einwilligungen.js';
@@ -31,7 +31,7 @@ export default async function fall(ctx) {
   catch (e) {
     if (e.status !== 404) throw e;
     // Nie stattdessen einen anderen Fall öffnen
-    throw new Error(`Der Fall „${slug}" ist nicht vorhanden oder archiviert.`);
+    throw Object.assign(new Error(`Der Fall „${slug}" ist nicht vorhanden oder archiviert.`), { fallFehlt: true });
   }
   const url = (...teile) => pfad('mandates', slug, ...teile);
   const inhalt = await BEREICHE[name][1]({ ...ctx, slug, url, meta });
@@ -51,8 +51,10 @@ export default async function fall(ctx) {
       feld('Aktenzeichen', 'aktenzeichen', { value: meta.aktenzeichen, maxlength: 50 }),
       feld('Status', 'status', { optionen: STATUS, value: meta.status || 'laufend' }),
       h('button', { type: 'submit' }, 'Speichern')), gebietsliste()));
-  return h('div', {},
+  return h('div', { 'data-titel': `${meta.anzeigename || slug} – ${BEREICHE[name][0]}` },
     h('div', { class: 'fallkopf' }, h('h1', {}, titel), marke,
+      istAdmin() && knopf('Fall ins Archiv verschieben …', () => archivieren(
+        { slug, anzeigename: titel.textContent }, () => { location.hash = '#/faelle'; }), 'rechts'),
       h('p', { class: 'leise' }, [meta.aktenzeichen && `Az. ${meta.aktenzeichen}`, meta.rechtsgebiet || 'Ohne Rechtsgebiet',
         `Kurzname ${slug}`].filter(Boolean).join(' · '))),
     stammdaten,

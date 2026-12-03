@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from .. import analysen, db, freigabe, headroom
 from .. import graph as fee_graph
 from .. import memory as fee_memory
-from .gemeinsam import fall_ordner, nutzer, originale, require_admin, volltext_datei
+from .gemeinsam import ID, fall_ordner, nutzer, originale, require_admin, volltext_datei
 
 router = APIRouter()
 
@@ -127,7 +127,7 @@ def analysen_liste(slug: str):
 
 
 @router.get("/api/mandates/{slug}/analysen/{aid}")
-def analyse_lesen(slug: str, aid: int):
+def analyse_lesen(slug: str, aid: ID):
     fall_ordner(slug)
     if not (a := db.analyse(aid, slug)):
         raise HTTPException(404, "Analyse nicht gefunden")
@@ -135,7 +135,7 @@ def analyse_lesen(slug: str, aid: int):
 
 
 @router.post("/api/mandates/{slug}/analysen/{aid}/abbrechen")
-def analyse_abbrechen(slug: str, aid: int, request: Request):
+def analyse_abbrechen(slug: str, aid: ID, request: Request):
     with analysen.fall_sperre:  # sonst könnte der Protokolleintrag nach dem Löschen kommen
         if not db.analyse_abbrechen(aid, slug):
             raise HTTPException(409, "Diese Analyse läuft nicht mehr")

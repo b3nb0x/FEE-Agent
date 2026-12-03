@@ -1,11 +1,15 @@
 """Gemeinsame Prüfungen und Zugriffe der Schnittstellen."""
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import HTTPException
+from fastapi import Path as FPath
 from pydantic import BaseModel
 
 from .. import agent, db
+
+ID = Annotated[int, FPath(ge=1, le=2**63 - 1)]  # größere IDs ließen SQLite überlaufen (500)
 
 
 def require_admin(request) -> dict:
@@ -51,7 +55,7 @@ def sauber(m: BaseModel) -> dict:
 def fall_ordner(slug: str) -> Path:
     p = agent.mandate_path(slug)
     if not p.exists():
-        raise HTTPException(404, "Mandat nicht gefunden")
+        raise HTTPException(404, "Fall nicht gefunden")
     return p
 
 

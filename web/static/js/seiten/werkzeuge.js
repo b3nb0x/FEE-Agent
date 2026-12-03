@@ -45,12 +45,12 @@ const vorlagen = ({ lesen }) => bereich(async neu => {
   return karte('Schriftsatz-Vorlagen',
     tabelle(['Name', 'Anfang', ''], (await lesen('/api/vorlagen')).map(v => [
       h('strong', {}, v.name), v.text.slice(0, 120),
-      istAdmin() ? h('div', { class: 'knoepfe' }, knopf('Bearbeiten', () => bearbeiten(v)),
+      istAdmin() ? h('div', { class: 'knoepfe' }, knopf('Bearbeiten', () => bearbeiten(v), '', v.name),
         knopf('Löschen', async () => {
           if (!await frage('Vorlage löschen', `„${v.name}" endgültig löschen?`, 'Löschen')) return;
           await senden('/api/vorlagen/' + encodeURIComponent(v.name), undefined, 'DELETE');
           await neu();
-        })) : '']), 'Noch keine Vorlagen.'),
+        }, 'gefahr', v.name)) : '']), 'Noch keine Vorlagen.'),
     istAdmin() && h('p', {}, knopf('Neue Vorlage', () => bearbeiten())));
 });
 

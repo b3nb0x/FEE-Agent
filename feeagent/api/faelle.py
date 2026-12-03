@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from .. import agent, analysen, datenschutz, db, sicherung
 from .. import graph as fee_graph
 from .. import memory as fee_memory
-from .gemeinsam import fall_ordner, nutzer, originale, require_admin
+from .gemeinsam import ID, fall_ordner, nutzer, originale, require_admin
 
 router = APIRouter()
 
@@ -62,9 +62,13 @@ def heute():
     for m in agent.list_mandates():
         slug, p = m["slug"], agent.mandate_path(m["slug"])
         name = meta.get(slug, {}).get("anzeigename") or slug
-        zeiten = [f.stat().st_mtime for f in originale(p).values()]
+        try:
+            zeiten = [f.stat().st_mtime for f in originale(p).values()]
+            akte = (p / "MANDAT.md").stat().st_mtime
+        except FileNotFoundError:  # gerade archiviert
+            continue
         dateien_neu += sum(z >= jetzt - 7 * 86400 for z in zeiten)
-        datei_zuletzt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(max(zeiten + [(p / "MANDAT.md").stat().st_mtime])))
+        datei_zuletzt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(max(zeiten + [akte])))
         faelle.append({"slug": slug, "anzeigename": name, "status": meta.get(slug, {}).get("status") or "laufend",
                        "zuletzt": max(datei_zuletzt, zuletzt_audit.get(slug, ""))})
         rechnungen += [{"mandate": slug, "anzeigename": name, "nummer": r["nummer"], "brutto": r["brutto"]}
@@ -111,8 +115,8 @@ def new_mandate(m: MandateCreate, request: Request):
         try:
             p = agent.create_mandate(m.slug, m.anzeigename)
         except FileExistsError:
-            raise HTTPException(409, "Dieser Mandatsname ist schon vergeben "
-                                     "(auch archivierte Mandate zählen)")
+            raise HTTPException(409, "Dieser Kurzname ist schon vergeben "
+                                     "(auch archivierte Fälle zählen)")
         db.altdaten_entfernen(p.name)
     db.meta_set(p.name, anzeigename=m.anzeigename.strip()[:100],
                 rechtsgebiet=m.rechtsgebiet.strip()[:50])
@@ -188,8 +192,7 @@ def mandate_detail(slug: str):
     fr = p / "fristen.md"
     if fr.exists():
         fristen = fr.read_text(encoding="utf-8")
-    return {"slug": slug, "mandat_md": ctx, "fristen_md": fristen,
-            "pfad": str(p)}
+    return {"slug": slug, "mandat_md": ctx, "fristen_md": fristen}
 
 
 class MemoryAdd(BaseModel):
@@ -219,7 +222,7 @@ class Kontakt(BaseModel):
 
 
 @router.delete("/api/mandates/{slug}/notes/{note_id}")
-def del_note(slug: str, note_id: int):
+def del_note(slug: str, note_id: ID):
     p = fall_ordner(slug)
     db.delete_note(p, note_id)
     return {"ok": True}
@@ -244,7 +247,8 @@ def kontakt_neu(slug: str, k: Kontakt):
 
 
 @router.delete("/api/mandates/{slug}/kontakte/{kid}")
-def kontakt_weg(slug: str, kid: int, request: Request):
+def kontakt_weg(slug: str, kid: ID, request: Request):
+    fall_ordner(slug)
     db.kontakt_del(kid, slug)
     db.audit(nutzer(request), "kontakt-loeschen", slug, str(kid))
     return {"ok": True}
@@ -401,7 +405,21 @@ def fall_loeschen(slug: str, l: Loeschen, request: Request):
             raise HTTPException(409, "Im Archiv liegt ein Fall mit demselben Kurznamen. "
                                      "Bitte zuerst diesen im Archiv löschen oder umbenennen.")
         name = Path(delete_mandate(slug, request, trotzdem=True)["archiv"]).name
-        return _endgueltig_loeschen(name, l, request)
+        try:
+            return _endgueltig_loeschen(name, l, request)
+        except Exception as fehler:
+            if name not in _archiv():  # Daten schon gelöscht, nur Dateien blieben: Meldung stimmt
+                raise
+            status, grund = (fehler.status_code, fehler.detail) if isinstance(fehler, HTTPException) \
+                else (500, "Nichts gelöscht, unerwarteter Fehler")
+            try:
+                archiv_wiederherstellen(name, request)
+            except Exception:
+                raise HTTPException(status, f"{grund}. Der Fall liegt jetzt im Archiv und wurde "
+                                            "nicht gelöscht.") from fehler
+            # Das Archivieren hat sie beendet, das Wiederherstellen bringt sie nicht zurück
+            raise HTTPException(status, f"{grund}. Der Fall ist weiter aktiv. KI-Freigabe, Portal-Link "
+                                        "und offener Unterschrift-Code wurden dabei beendet.") from fehler
     finally:
         sicherung.sperre.release()
 
@@ -424,7 +442,7 @@ def _endgueltig_loeschen(name: str, l: Loeschen, request: Request) -> dict:
     (ordner / name).rename(weg)
     try:
         db.mandat_loeschen(slug, kennung)
-    except sqlite3.Error as e:
+    except Exception as e:  # auch OSError: der Ordner darf nie versteckt liegen bleiben
         weg.rename(ordner / name)
         raise HTTPException(500, f"Nichts gelöscht, Datenbankfehler: {e}")
     db.audit(nutzer(request), "mandat-geloescht", kennung, LOESCHGRUND[l.grund])
@@ -445,7 +463,7 @@ def archiv_wiederherstellen(name: str, request: Request):
     ziel = agent.mandate_path(slug)
     with analysen.fall_sperre:
         if ziel.exists():
-            raise HTTPException(409, "Es gibt schon ein aktives Mandat mit diesem Namen")
+            raise HTTPException(409, "Es gibt schon einen aktiven Fall mit diesem Kurznamen")
         # Eine ältere Version kann den Fall ohne Widerruf archiviert haben
         db.ki_widerrufen(slug, nutzer(request), "Fall wiederhergestellt")
         db.unterschrift_code_beenden(slug, nutzer(request))

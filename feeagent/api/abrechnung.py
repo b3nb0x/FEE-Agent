@@ -5,7 +5,7 @@ import time
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from html import escape
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from .. import db, kosit
 from .. import rvg as fee_rvg
 from .gemeinsam import (
+    ID,
     datum_ok,
     fall_ordner,
     load_config,
@@ -48,8 +49,9 @@ def zeit_neu(slug: str, z: Zeit):
 
 
 @router.delete("/api/mandates/{slug}/zeiten/{zid}")
-def zeit_weg(slug: str, zid: int, request: Request):
+def zeit_weg(slug: str, zid: ID, request: Request):
     require_admin(request)
+    fall_ordner(slug)
     db.zeit_del(zid, slug)
     return {"ok": True}
 
@@ -58,6 +60,7 @@ def zeit_weg(slug: str, zid: int, request: Request):
 def zeiten_abrechnen(slug: str, request: Request):
     """Alle offenen Zeiten als abgerechnet markieren (Rechnungsvorbereitung)."""
     require_admin(request)
+    fall_ordner(slug)
     n = db.zeiten_abrechnen(slug)
     db.audit(nutzer(request), "zeiten-abrechnen", slug, str(n))
     return {"ok": True, "abgerechnet": n, "summe": db.zeiten_summe(slug)}
@@ -109,7 +112,8 @@ class RechnungNeu(BaseModel):
     zeiten: bool = True            # freigegebene Zeiten übernehmen
     positionen: list[Posten] = Field([], max_length=50)
     pauschale: bool = False        # Nr. 7002 VV RVG
-    vorschuesse: list[int] = Field([], max_length=20)  # anzurechnende Vorschussrechnungen
+    # anzurechnende Vorschussrechnungen
+    vorschuesse: list[Annotated[int, Field(ge=1, le=2**63 - 1)]] = Field([], max_length=20)
 
 
 def _zahl(wert, was: str, hoechstens: float) -> Decimal:
@@ -186,7 +190,7 @@ def _mit_kosit(r: dict) -> dict:
 
 
 @router.post("/api/mandates/{slug}/rechnungen/{rid}/storno")
-def rechnung_storno(slug: str, rid: int, request: Request):
+def rechnung_storno(slug: str, rid: ID, request: Request):
     """Stornorechnung (Typ 381) erzeugen. Das Original bleibt, seine Zeiten werden frei."""
     require_admin(request)
     fall_ordner(slug)
@@ -219,7 +223,8 @@ def _kosit(r: dict, xml: bytes) -> dict:
 
 
 @router.get("/api/mandates/{slug}/rechnungen/{rid}")
-def rechnung_detail(slug: str, rid: int):
+def rechnung_detail(slug: str, rid: ID):
+    fall_ordner(slug)
     r = db.rechnung(rid, slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
@@ -227,9 +232,10 @@ def rechnung_detail(slug: str, rid: int):
 
 
 @router.get("/api/mandates/{slug}/rechnungen/{rid}/druck")
-def rechnung_druck(slug: str, rid: str):
+def rechnung_druck(slug: str, rid: ID):
     """Druckoptimierte Rechnung (Browser-Druck → PDF speichern)."""
-    r = db.rechnung(int(rid), slug)
+    fall_ordner(slug)
+    r = db.rechnung(rid, slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
     d = r["daten"]
@@ -328,8 +334,9 @@ def rvg_rechnen(r: RvgRequest):
 
 
 @router.post("/api/mandates/{slug}/rechnungen/{rid}/zahlung")
-def zahlung_api(slug: str, rid: int, request: Request, status: str = "bezahlt", gezahlt_am: str = ""):
+def zahlung_api(slug: str, rid: ID, request: Request, status: str = "bezahlt", gezahlt_am: str = ""):
     require_admin(request)
+    fall_ordner(slug)
     if status not in ("offen", "bezahlt", "mahnung") or \
             (gezahlt_am and not datum_ok(gezahlt_am)):
         raise HTTPException(400, "Status (offen|bezahlt|mahnung) oder Datum ungültig")
@@ -346,10 +353,11 @@ def zahlung_api(slug: str, rid: int, request: Request, status: str = "bezahlt", 
 
 
 @router.get("/api/mandates/{slug}/rechnungen/{rid}/xrechnung")
-def xrechnung_api(slug: str, rid: int):
+def xrechnung_api(slug: str, rid: ID):
     """Rechnung im Format XRechnung 3.0 (CII). Der Dateiname nennt das KoSIT-Ergebnis."""
     from .. import xrechnung
-    r = db.rechnung(int(rid), slug)
+    fall_ordner(slug)
+    r = db.rechnung(rid, slug)
     if not r:
         raise HTTPException(404, "Rechnung nicht gefunden")
     if not r["daten"]:

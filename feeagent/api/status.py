@@ -69,6 +69,6 @@ def offene_schritte(auto_aktiv: bool, gesamt: dict, ki_lokal, stoerung: str,
                       "„KI-Modelle und Stundensatz“ eintragen und speichern.",
                       "docs/INSTALLATION.md, Abschnitt „KI auf einem eigenen Rechner oder in der Cloud“"))
     if not stoerung and not uebergabe:
-        offen.append(("Paperless läuft, aber die Übergabe neuer Dokumente ist ausgeschaltet.",
+        offen.append(("Paperless läuft, aber die Übergabe neuer Dateien ist ausgeschaltet.",
                       "#/verwaltung"))
     return [{"text": t, "wo": w} for t, w in offen]

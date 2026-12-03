@@ -232,11 +232,12 @@ def search(mandate_dir: Path, begriff: str, limit: int = 20) -> list:
 
 def add_frist(mandate: str, datum: str, text: str) -> dict:
     with conn() as c:
-        # Duplikatschutz: gleiche Frist (mandate+datum+textanfang) nicht doppelt
-        alt = c.execute("SELECT id,datum,text,erledigt FROM fristen "
-                        "WHERE mandate=? AND ((datum=? AND substr(text,1,60)=substr(?,1,60))"
-                        " OR auto_key=?)",
-                        (mandate, datum, text, f"{datum}|{text[:60]}")).fetchone()
+        # Duplikatschutz. Nur automatisch erkannte Fristen am Textanfang vergleichen: Derselbe
+        # Auszug kommt mit anderem Umfeld wieder. Eine eigene Frist darf nie still wegfallen.
+        auto = text.startswith("auto:")
+        alt = c.execute("SELECT id,datum,text,erledigt FROM fristen WHERE mandate=? AND ((datum=? AND "
+                        + ("substr(text,1,60)=substr(?,1,60)" if auto else "text=?") + ") OR auto_key=?)",
+                        (mandate, datum, text, f"{datum}|{text[:60]}" if auto else None)).fetchone()
         if alt:
             return {"id": alt[0], "mandate": mandate, "datum": alt[1],
                     "text": alt[2], "erledigt": alt[3], "duplikat": True}
@@ -1454,7 +1455,10 @@ def _feste_ordner(c, mandate: str) -> None:
 
 
 def ordner_liste(mandate: str) -> list:
-    """Alle Ordner des Falls, feste zuerst. Legt fehlende feste Ordner an (auch für Altbestand)."""
+    """Alle Ordner des Falls, feste zuerst. Legt fehlende feste Ordner an (auch für Altbestand).
+
+    Der Aufrufer hält fall_sperre und hat darunter geprüft, dass der Fall aktiv ist.
+    """
     with conn() as c:
         _feste_ordner(c, mandate)
         rows = c.execute("SELECT id, name, fest, eltern FROM ordner WHERE mandate=?",

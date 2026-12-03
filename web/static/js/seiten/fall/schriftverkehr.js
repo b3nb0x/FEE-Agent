@@ -6,7 +6,7 @@ const bea = ({ url, lesen }) => bereich(async neu => {
   const [entwuerfe, vorlagen] = await Promise.all([lesen(url('bea', 'outbox')), lesen('/api/vorlagen')]);
   return karte('beA (Anwaltspostfach)',
     h('p', { class: 'leise' }, 'FEE-Agent sendet nichts. Entwürfe liegen im Fallordner unter '
-      + '„postausgang/bea-outbox". Signieren und senden musst du im beA-Programm.'),
+      + '„postausgang/bea-outbox". Signieren und senden müssen Sie im beA-Programm.'),
     tabelle(['Erstellt', 'Titel', 'Empfänger', 'Status'],
       entwuerfe.map(e => [datum(e.erstellt), e.titel, e.empfaenger || '–', e.status]), 'Keine Entwürfe.'),
     istAdmin() && h('div', { class: 'knoepfe' },
@@ -27,7 +27,7 @@ const bea = ({ url, lesen }) => bereich(async neu => {
       knopf('Posteingang in diesen Fall importieren', async () => {
         if (await dialog('beA-Posteingang importieren', h('p', {},
           '⚠️ ALLE Nachrichten im beA-Eingangsordner kommen in diesen Fall.\n'
-          + 'Prüfe vorher, dass dort nur Nachrichten zu diesem Fall liegen.'),
+          + 'Prüfen Sie vorher, dass dort nur Nachrichten zu diesem Fall liegen.'),
         { ok: 'Alle importieren', klasse: 'gefahr' }) === null) return;
         const r = await senden(url('bea', 'inbox'));
         if (!r.ok) throw new Error(r.fehler);

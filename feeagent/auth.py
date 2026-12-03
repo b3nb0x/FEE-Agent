@@ -121,6 +121,10 @@ def login(user: str, password: str, client_ip: str = "?") -> dict | None:
 
 def _sitzung(user: str, hash_: str) -> dict | None:
     """Neue Sitzung. None = der geprüfte Hash gilt inzwischen nicht mehr."""
+    jetzt = time.time()
+    for alt, s in list(SESSIONS.items()):  # sonst wächst die Liste, bis der Server neu startet
+        if s["bis"] < jetzt:
+            SESSIONS.pop(alt, None)
     token = secrets.token_hex(32)
     SESSIONS[token] = {"user": user, "hash": hash_, "bis": time.time() + SITZUNG_S}
     sess = session(token)

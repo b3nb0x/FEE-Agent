@@ -1,9 +1,10 @@
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
-# System-Tools für OCR/Dokumente und Sicherungen
-RUN apt-get update -qq && apt-get install -y -q --no-install-recommends \
+# System-Tools für OCR/Dokumente und Sicherungen. tzdata: ohne /usr/share/zoneinfo gälte trotz TZ
+# weiter UTC, und Rechnungsdatum und „heute fällig“ kippten bis zu zwei Stunden zu spät.
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
         gnupg poppler-utils tesseract-ocr tesseract-ocr-deu libreoffice-core \
-        libreoffice-writer libreoffice-calc openjdk-21-jre-headless \
+        libreoffice-writer libreoffice-calc openjdk-21-jre-headless tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # KoSIT-Validator mit Konfiguration XRechnung (beide Apache-2.0), nur mit passender Prüfsumme.
@@ -52,6 +53,7 @@ ENV FEE_AGENT_PORT=8765 \
     FEE_KOSIT_JAR=/opt/kosit/validator-1.6.3-standalone.jar \
     FEE_KOSIT_KONF=/opt/kosit/konf \
     HOME=/tmp \
+    TZ=Europe/Berlin \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 # Mandatsdaten + DB liegen im Volume /data – nicht in der Cloud, nicht im Container

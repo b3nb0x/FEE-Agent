@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from .. import agent, db, feiertage
 from .. import fristen as fee_fristen
-from .gemeinsam import datum_ok, fall_ordner, nutzer
+from .gemeinsam import ID, datum_ok, fall_ordner, nutzer
 
 router = APIRouter()
 
@@ -62,7 +62,8 @@ def frist_neu(slug: str, f: Frist, request: Request):
 
 
 @router.post("/api/mandates/{slug}/fristen/{fid}/erledigt")
-def frist_erledigt(slug: str, fid: int, request: Request):
+def frist_erledigt(slug: str, fid: ID, request: Request):
+    fall_ordner(slug)
     if not db.frist_erledigt(fid, slug):
         raise HTTPException(404, "Frist nicht gefunden")
     db.audit(nutzer(request), "frist-erledigt", slug, f"#{fid}")
@@ -70,7 +71,8 @@ def frist_erledigt(slug: str, fid: int, request: Request):
 
 
 @router.post("/api/mandates/{slug}/fristen/{fid}/oeffnen")
-def frist_oeffnen(slug: str, fid: int, request: Request):
+def frist_oeffnen(slug: str, fid: ID, request: Request):
+    fall_ordner(slug)
     if not db.frist_erledigt(fid, slug, erledigt=False):
         raise HTTPException(404, "Frist nicht gefunden")
     db.audit(nutzer(request), "frist-wieder-geoeffnet", slug, f"#{fid}")
@@ -78,7 +80,8 @@ def frist_oeffnen(slug: str, fid: int, request: Request):
 
 
 @router.put("/api/mandates/{slug}/fristen/{fid}")
-def frist_aendern(slug: str, fid: int, f: Frist, request: Request):
+def frist_aendern(slug: str, fid: ID, f: Frist, request: Request):
+    fall_ordner(slug)
     if not datum_ok(f.datum) or not f.text.strip():
         raise HTTPException(400, "Gültiges Datum (JJJJ-MM-TT) und Text erforderlich")
     alt = db.frist_aendern(fid, slug, f.datum, f.text.strip()[:500])
@@ -110,12 +113,12 @@ def termin_api(t: Termin):
     if t.uhrzeit:
         t.uhrzeit = t.uhrzeit.zfill(5)  # "9:30" → "09:30", sonst falsch sortiert
     if t.mandate and not agent.mandate_path(t.mandate).exists():
-        raise HTTPException(404, "Mandat nicht gefunden")
+        raise HTTPException(404, "Fall nicht gefunden")
     return db.termin_add(t.mandate or None, t.datum, t.uhrzeit[:5], t.titel.strip()[:200])
 
 
 @router.delete("/api/termine/{tid}")
-def termin_del_api(tid: int):
+def termin_del_api(tid: ID):
     db.termin_del(tid)
     return {"ok": True}
 

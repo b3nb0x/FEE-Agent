@@ -25,7 +25,8 @@ Nur Caddy ist im Netzwerk erreichbar. Wie alles zusammenhängt, steht in
   650 MB, bei einer kleinen Rechnung bis 940 MB. Große Scans brauchen deutlich mehr. Jede
   KoSIT-Prüfung einer E-Rechnung braucht rund 7 Sekunden und kurz rund 400 MB (Java, höchstens
   eine Prüfung gleichzeitig). Dazu kommt bis zu 1 GB je Dienst für Zwischendateien
-  (`FEE_TMP_GROESSE`).
+  (`FEE_TMP_GROESSE`). FEE-Agent selbst ist auf 3 GB und 2 Kerne begrenzt (`FEE_SPEICHER`,
+  `FEE_CPUS`; auf einem Gerät mit nur einem Kern `FEE_CPUS=1` setzen).
 - Eine feste IPv4-Adresse für das Gerät. **Im Router keine Ports freigeben.** Docker kann
   Firewall-Regeln wie ufw umgehen. Ist das Gerät in mehreren Netzen, `FEE_LAN_IP` setzen.
 

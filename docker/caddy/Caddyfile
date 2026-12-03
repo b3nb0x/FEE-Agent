@@ -22,6 +22,8 @@ http:// {
 
 https://{$FEE_ADRESSE} {
 	tls {$FEE_CADDY_TLS:internal}
+	# Nur hier, nicht in der Umleitung: Browser beachten den Header über HTTP ohnehin nicht
+	header Strict-Transport-Security "max-age=86400"
 	# Ohne trusted_proxies ersetzt Caddy X-Forwarded-For, -Proto und -Host des Clients
 	reverse_proxy fee-agent:8765 {
 		header_up -Forwarded

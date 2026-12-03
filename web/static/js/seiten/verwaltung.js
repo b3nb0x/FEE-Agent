@@ -67,8 +67,8 @@ async function modell({ lesen }) {
     const ziel = x => `${x.cloud_endpoint.trim()} ${x.cloud_model.trim()}`;
     if (alt.cloud_endpoint && ziel(alt) !== ziel(d) && !await frage('Cloud-Ziel ändern?',
       'Alle Cloud-Freigaben werden widerrufen und laufende Cloud-Analysen abgebrochen. Bereits gesendete Daten '
-      + 'lassen sich nicht zurückholen. Jeder Fall braucht danach eine neue Freigabe, auch wenn du das alte Ziel '
-      + 'wieder einträgst.', 'Ändern und widerrufen')) return;
+      + 'lassen sich nicht zurückholen. Jeder Fall braucht danach eine neue Freigabe, auch wenn Sie das alte Ziel '
+      + 'wieder eintragen.', 'Ändern und widerrufen')) return;
     const { widerrufen } = await senden('/api/settings', Object.fromEntries(['endpoint', 'model', 'api_key',
       'cloud_endpoint', 'cloud_model', 'cloud_api_key', 'stundensatz'].map(k => [k, d[k]])));
     melde('Einstellungen gespeichert.' + (widerrufen ? ` Widerrufene Cloud-Freigaben: ${widerrufen}` : ''));
@@ -119,7 +119,7 @@ async function datenschutz({ lesen }, setzeNeu) {
 
   async function uebernehmen(text) {
     if (entwuerfe.has(DATENSCHUTZ) && !await frage('Text ersetzen',
-      'Dein nicht gespeicherter Text geht verloren.', 'Ersetzen')) return;
+      'Ihr nicht gespeicherter Text geht verloren.', 'Ersetzen')) return;
     entwuerfe.delete(DATENSCHUTZ);
     form.elements.text.value = text;
     form.elements.text.focus();
@@ -179,7 +179,7 @@ const PASSWORT = { eigen: 'Eigenes Passwort', start: 'Startpasswort, noch nicht 
 
 // Erst zeigen, dann die Liste neu laden: Der Server nennt das Startpasswort nur einmal
 const zeigeStartpasswort = (name, startpasswort) => dialog(`Startpasswort für „${name}“`, [
-  h('div', { class: 'warnung' }, 'Dieses Passwort wird nur jetzt angezeigt. Gib es persönlich weiter. '
+  h('div', { class: 'warnung' }, 'Dieses Passwort wird nur jetzt angezeigt. Geben Sie es persönlich weiter. '
     + 'Nach dem ersten Anmelden muss ein eigenes Passwort festgelegt werden.'),
   feld('Startpasswort', 'startpasswort', { value: startpasswort, readonly: true, autocomplete: 'off',
     spellcheck: 'false', autofocus: true, onfocus: e => e.target.select() })], { ok: 'Schließen' });
@@ -220,7 +220,7 @@ const nutzer = ({ lesen }) => bereich(async neu => h('section', { class: 'karte 
 
 const sicherung = ({ lesen }) => karte('Sicherung von Hand und Export',
   h('p', { class: 'leise' }, 'Die Sicherung enthält Datenbank, API-Key und alle Fälle samt Archiv. Sie liegt auf '
-    + 'diesem Rechner. Kopiere sie regelmäßig auf einen externen Datenträger.'),
+    + 'diesem Rechner. Kopieren Sie sie regelmäßig auf einen externen Datenträger.'),
   h('div', { class: 'knoepfe' },
     knopf('Sicherung erstellen', async () => {
       const d = await dialog('Sicherung erstellen', [
@@ -241,7 +241,7 @@ const sicherung = ({ lesen }) => karte('Sicherung von Hand und Export',
       melde(`${r.verschluesselt ? 'Verschlüsselte' : 'Unverschlüsselte'} Sicherung erstellt: ${r.datei}`);
     }, 'haupt'),
     knopf('Datenbank als JSON herunterladen', async () => {
-      if (!await frage('Unverschlüsselter Export', 'Die Datei enthält vertrauliche Falldaten, aber keine Dokumente. '
+      if (!await frage('Unverschlüsselter Export', 'Die Datei enthält vertrauliche Falldaten, aber keine Dateien. '
         + 'Sie ersetzt keine Sicherung.', 'Herunterladen')) return;
       const daten = await lesen('/api/export');
       const ziel = URL.createObjectURL(new Blob([JSON.stringify(daten, null, 1)], { type: 'application/json' }));
@@ -252,7 +252,7 @@ const sicherung = ({ lesen }) => karte('Sicherung von Hand und Export',
 async function system({ lesen }) {
   const s = await lesen('/api/headroom');
   return karte('System', h('p', {}, `Freier Arbeitsspeicher: ${s.free_mb} von ${s.total_mb} MB · `
-    + `Wartende Dokumente: ${s.queue_length} · ${s.running ? 'Ein Dokument wird gelesen' : 'Bereit'}`));
+    + `Wartende Dateien: ${s.queue_length} · ${s.running ? 'Eine Datei wird gelesen' : 'Bereit'}`));
 }
 
 export default async function verwaltung(ctx) {

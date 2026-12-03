@@ -569,7 +569,7 @@ def test_oberflaeche_speichert_keine_bewegungsdaten():
 def test_oberflaeche_im_fall_nennt_die_grenzen():
     fall_js = (JS / "seiten/fall/einwilligungen.js").read_text(encoding="utf-8")
     for text in ("Keine qualifizierte elektronische Signatur. Gibt Cloud-KI nicht frei.",
-                 "Eine Empfangsbestätigung ist keine Einwilligung", "Prüfe die Identität selbst",
+                 "Eine Empfangsbestätigung ist keine Einwilligung", "Prüfen Sie die Identität selbst",
                  "isSecureContext", "u.art !== 'kenntnis' && !u.widerrufen_am"):
         assert text in fall_js
     assert "type: 'file'" not in fall_js

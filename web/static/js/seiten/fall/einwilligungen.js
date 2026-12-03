@@ -21,8 +21,8 @@ export default function einwilligungen({ url, lesen }) {
         + 'die HTTPS-Adresse dieses Rechners im Netzwerk verwenden.'),
       !window.isSecureContext && h('div', { class: 'warnung' }, '⚠️ Ohne HTTPS ist die Verbindung nicht verschlüsselt. '
         + 'Für Unterschriften bitte HTTPS einrichten.'),
-      h('div', { class: 'warnung' }, 'Prüfe die Identität selbst, FEE-Agent kann das nicht. Gib kein Gerät weiter, auf '
-        + 'dem du angemeldet bist.')], { ok: 'Fertig' });
+      h('div', { class: 'warnung' }, 'Prüfen Sie die Identität selbst, FEE-Agent kann das nicht. Geben Sie kein Gerät weiter, auf '
+        + 'dem Sie angemeldet sind.')], { ok: 'Fertig' });
 
     const start = texte.length ? formular({ class: 'zeile' }, async d => {
       if (offen && !await frage('Neuen Code erstellen?', 'Der offene Code wird dadurch ungültig.', 'Erstellen')) return;
@@ -48,7 +48,7 @@ export default function einwilligungen({ url, lesen }) {
 
     return karte('Einwilligungen und Empfangsbestätigungen',
       h('div', { class: 'warnung' }, 'Keine qualifizierte elektronische Signatur. Gibt Cloud-KI nicht frei. '
-        + 'Die Identität prüfst du selbst.'),
+        + 'Die Identität prüfen Sie selbst.'),
       h('p', { class: 'leise' }, 'Eine Empfangsbestätigung ist keine Einwilligung. Jede Einwilligung braucht einen '
         + 'eigenen Text und einen eigenen Code.'),
       start,
