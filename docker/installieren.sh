@@ -1,7 +1,8 @@
 #!/bin/sh
 # Geführte Einrichtung: fragt Adresse, Zusatzdienste, Speicherort und Herkunft der Abbilder ab,
 # trägt alles in .env ein und schreibt docker-compose.lokal.yml (docker/lokal.sh).
-# Darf mehrmals laufen: Die bisherigen Angaben sind die Vorgaben. Startet keinen Dienst.
+# Darf mehrmals laufen: Die bisherigen Angaben sind die Vorgaben. Auf Wunsch startet es danach
+# alles, verbindet Paperless, legt den ersten Admin an und holt das Zertifikat der CA.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -42,6 +43,9 @@ for port in HTTPS:443 HTTP:80; do
     nur '0-9' "Der Port muss eine Zahl sein."
     setze "FEE_${port%:*}_PORT" "$antwort"
 done
+frage "Nur über diese IPv4-Adresse des Geräts erreichbar (leer = alle, - = entfernen)" "$(wert FEE_LAN_IP)"
+[ -z "$antwort" ] || nur '0-9.' "Das ist keine IPv4-Adresse."
+setze FEE_LAN_IP "$antwort"
 
 echo "
 == Zusatzdienste ==
@@ -103,6 +107,11 @@ echo "Ziel für automatische Sicherungen, z. B. das eingehängte NAS. Erst docs/
 frage "Ordner (leer = keiner, - = entfernen)" "$(wert FEE_SICHERUNG_ORDNER)"
 setze FEE_SICHERUNG_ORDNER "${antwort%/}"
 
+# Mit mehr Kernen als das Gerät hat, startet Docker den Dienst nicht (kleine NAS)
+kerne=$(nproc 2> /dev/null) || kerne=2
+[ "$kerne" -ge 2 ] || [ -n "$(wert FEE_CPUS)" ] || setze FEE_CPUS 1
+[ -z "$ki_lokal" ] || [ "$kerne" -ge 4 ] || [ -n "$(wert FEE_KI_CPUS)" ] || setze FEE_KI_CPUS "$kerne"
+
 sh docker/lokal.sh  # prüft die Pfade
 for o in "$(wert FEE_BEA_ORDNER)" "$(wert FEE_SICHERUNG_ORDNER)"; do
     [ -z "$o" ] || [ -d "$o" ] || abbruch "Den Ordner $o gibt es nicht. Er muss Benutzer 1000 gehören."
@@ -127,10 +136,53 @@ fi
 # Paperless mit Plugin wird nicht fertig angeboten (Lizenzen: docker/paperless/README.md)
 [ "$paperless" != 2 ] || docker compose build paperless
 
+adresse=$(wert FEE_ADRESSE)
+port=$(wert FEE_HTTPS_PORT)
+[ "$port" = 443 ] || adresse=$adresse:$port
+
 echo "
-Fertig eingerichtet, noch nichts gestartet. Weiter mit:
-  docker compose up -d --wait
-  docker compose exec fee-agent python -m feeagent.konto NAME    (erster Admin)"
-[ "$paperless" = 1 ] || echo "  docker/paperless-verbinden.sh"
-[ -z "$ki_lokal" ] || echo "  docker/ki-modell.sh    (vor dem Start: lädt das Modell)"
-echo "Danach Zertifikat und Adressen prüfen: docs/INSTALLATION.md"
+== Start =="
+frage "Jetzt starten? j/n" j
+if ! ja; then
+    echo "
+Eingerichtet, nichts gestartet. Weiter mit:"
+    [ -z "$ki_lokal" ] || echo "  docker/ki-modell.sh    (lädt das Modell, rund 2 GB)"
+    echo "  docker compose up -d --wait"
+    [ "$paperless" = 1 ] || echo "  docker/paperless-verbinden.sh"
+    echo "  docker compose exec fee-agent python -m feeagent.konto NAME    (erster Admin)
+Danach Zertifikat und Adressen prüfen: docs/INSTALLATION.md"
+    exit 0
+fi
+[ -z "$ki_lokal" ] || sh docker/ki-modell.sh
+docker compose up -d --wait || abbruch "Der Start ging nicht. Prüfen: docker compose ps und docker compose logs"
+[ "$paperless" = 1 ] || sh docker/paperless-verbinden.sh \
+    || echo "Paperless ist noch nicht verbunden. Später noch einmal: docker/paperless-verbinden.sh"
+
+echo "
+Ein Admin-Konto ist für die erste Anmeldung nötig. Das Passwort wird zweimal verdeckt abgefragt.
+Gibt es schon eins, einfach die Eingabetaste drücken."
+frage "Name des ersten Admins (leer = überspringen)" ""
+[ -z "$antwort" ] || docker compose exec fee-agent python -m feeagent.konto "$antwort" \
+    || echo "Das Konto wurde nicht angelegt. Später: docker compose exec fee-agent python -m feeagent.konto NAME"
+
+# Zertifikat der eigenen CA für die Geräte. Mit eigenem Zertifikat (FEE_CADDY_TLS) entfällt das.
+if [ -z "$(wert FEE_CADDY_TLS)" ]; then
+    docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > fee-ca.crt.neu 2> /dev/null || true
+    if [ -s fee-ca.crt.neu ]; then
+        mv -f fee-ca.crt.neu fee-ca.crt
+        chmod 644 fee-ca.crt
+        echo "
+Zertifikat der CA: $PWD/fee-ca.crt
+Auf jedem Gerät als vertrauenswürdige Stammzertifizierungsstelle einrichten und vorher den
+ganzen Fingerabdruck vergleichen (docs/INSTALLATION.md):"
+        openssl x509 -in fee-ca.crt -noout -fingerprint -sha256 2> /dev/null \
+            || echo "  openssl x509 -in fee-ca.crt -noout -fingerprint -sha256    (openssl fehlt auf diesem Gerät)"
+    else
+        rm -f fee-ca.crt.neu
+        echo "Das Zertifikat der CA ließ sich noch nicht lesen. Später: docs/INSTALLATION.md, Abschnitt Zertifikat"
+    fi
+fi
+echo "
+FEE-Agent läuft: https://$adresse
+Erst das Zertifikat einrichten und die Adressen prüfen (docs/INSTALLATION.md), vorher auf
+keinem Gerät anmelden."

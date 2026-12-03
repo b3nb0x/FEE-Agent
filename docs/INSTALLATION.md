@@ -59,9 +59,9 @@ Nur Caddy ist im Netzwerk erreichbar. Wie alles zusammenhängt, steht in
 
 ### Geführte Einrichtung, auch für ein NAS
 
-Statt der Schritte 1 bis 3 fragt ein Skript alles ab, trägt es in `.env` ein und lädt oder baut
-die Abbilder. Es startet nichts und darf mehrmals laufen, die bisherigen Angaben sind dann die
-Vorgaben:
+Statt der Schritte 1 bis 4 fragt ein Skript alles ab, trägt es in `.env` ein, lädt oder baut
+die Abbilder und startet auf Wunsch. Es darf mehrmals laufen, die bisherigen Angaben sind dann
+die Vorgaben:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/b3nb0x/FEE-Agent/main/install.sh | sh
@@ -81,7 +81,10 @@ genauso.
 | Speicherort | Docker-Volumes oder ein Ordner, z. B. `/volume1/docker/fee`. Darin entstehen `fee-daten`, `paperless-daten` und `paperless-dokumente`. |
 | beA-Posteingang, Sicherungsziel | vorhandene Ordner, sie müssen Benutzer 1000 gehören. Zum Sicherungsziel erst `docs/SICHERUNG.md` lesen. |
 | Abbilder | fertig von GitHub laden oder auf dem Gerät bauen. Paperless mit Plugin wird immer auf dem Gerät gebaut. |
+| Jetzt starten | lädt bei lokaler KI das Modell, startet alles, verbindet Paperless, fragt nach dem Namen des ersten Admins und legt das Zertifikat der CA als `fee-ca.crt` ab. Mit „n“ zeigt das Skript nur die Befehle dafür. |
 
+- Hat das Gerät nur einen Prozessorkern, trägt das Skript `FEE_CPUS=1` ein, bei lokaler KI und
+  weniger als vier Kernen auch `FEE_KI_CPUS`. Sonst startet Docker die Dienste nicht.
 - **Speicherort später ändern geht nicht** von Hand: nur über Gesamtsicherung und
   Wiederherstellung. Das Skript fragt deshalb nicht mehr danach, sobald es Daten gibt. Die
   Ordner sind weiter Docker-Volumes mit denselben Namen, deshalb gelten `docker/sichern.sh` und

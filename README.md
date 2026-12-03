@@ -25,6 +25,44 @@ Jede Ausarbeitung endet wörtlich mit dem Haftungshinweis (keine Rechtsberatung 
 
 ## Installation & Start
 
+**⚠️ Noch keine Freigabe für echte Mandate.** [Gesamtsicherung und offene Tests](docs/SICHERUNG.md#13-getestet-und-nicht-getestet).
+
+### Mit Docker (empfohlen, auch auf einem NAS)
+
+Eine Zeile in einer SSH-Anmeldung auf dem Gerät. Nötig ist nur Docker mit Compose:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/b3nb0x/FEE-Agent/main/install.sh | sh
+```
+
+Ohne `curl`: `wget -qO- https://raw.githubusercontent.com/b3nb0x/FEE-Agent/main/install.sh | sh`.
+Verlangt Docker `sudo`, dann `… | sudo sh`. Die Zeile lädt alles in den Unterordner `fee-agent`
+und stellt dann Fragen:
+
+| Frage | Auswahl |
+|---|---|
+| Erreichbarkeit | Adresse im Browser, erlaubte Netze, Ports, auf Wunsch nur eine Adresse des Geräts |
+| Paperless-ngx | ohne, mitgeliefert (mit E-Rechnungs-Plugin) oder ein vorhandener Container auf demselben Gerät |
+| KI | lokale KI im selben Gerät, auf Wunsch Verbindungen nach außen für einen KI-Rechner oder die Cloud |
+| Speicherort | Docker-Volumes oder ein Ordner, z. B. auf dem Datenträger des NAS |
+| beA-Posteingang, Sicherungsziel | vorhandene Ordner des Geräts |
+| Abbilder | fertig von GitHub laden (amd64/x86_64 und arm64/aarch64) oder auf dem Gerät bauen |
+| Start | startet alles, verbindet Paperless, legt den ersten Admin an und holt das Zertifikat `fee-ca.crt` |
+
+Danach auf jedem Gerät das [Zertifikat einrichten](docs/INSTALLATION.md#zertifikat-auf-den-geräten-einrichten)
+und die [Adressen prüfen](docs/INSTALLATION.md#adressen-der-geräte-prüfen-pflicht). **Vorher auf
+keinem Gerät anmelden.**
+
+- Nach außen hat nur Caddy (HTTPS) einen Zugang. Alle anderen Dienste liegen in eigenen
+  Docker-Netzen ohne Internet.
+- Dieselbe Zeile noch einmal holt den neuesten Stand und fragt mit den bisherigen Angaben als
+  Vorgabe. `.env`, `geheimnisse/` und die Daten bleiben. Danach `docker compose up -d --wait`.
+- 32-Bit-Geräte gehen nicht. Auf arm64 ist bisher nur der Bau der Abbilder geprüft, nicht der Betrieb.
+- Alles Weitere (Voraussetzungen, eigenes Zertifikat, Update, Rückweg, Fehlerhilfe):
+  [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
+### Ohne Docker (ein Rechner, zum Ausprobieren)
+
 ```bash
 git clone https://github.com/b3nb0x/FEE-Agent.git
 cd FEE-Agent
@@ -34,10 +72,11 @@ cd FEE-Agent
 Dann im Browser öffnen: **http://localhost:8765**
 
 `run.sh` legt beim ersten Start eine virtuelle Python-Umgebung an und installiert FastAPI/uvicorn.
-Vor der ersten Anmeldung den [ersten Admin anlegen](#konten-und-passwörter).
+Vor der ersten Anmeldung den [ersten Admin anlegen](#konten-und-passwörter). Ohne Docker gibt es
+kein Paperless, keine KoSIT-Prüfung von Haus aus und HTTPS nur mit `tls.sh` (siehe
+[Sicherheit und Grenzen](#sicherheit-und-grenzen)).
 
-**Mit Docker** (HTTPS, auf Wunsch mit Paperless): [docs/INSTALLATION.md](docs/INSTALLATION.md).
-**⚠️ Noch keine Freigabe für echte Mandate.** [Gesamtsicherung und offene Tests](docs/SICHERUNG.md#13-getestet-und-nicht-getestet).
+### KI-Modell
 
 **Modell einbinden** (Seite „Verwaltung"). Lokale Modelle und Cloud-Modelle haben getrennte
 Bereiche. Cloud-Modelle brauchen eine [Freigabe je Fall](#cloud-ki-je-fall-freigeben):
@@ -65,6 +104,8 @@ Einschalten, Speicherbedarf, gemessenes Tempo und Grenzen kleiner Modelle:
 [docs/INSTALLATION.md](docs/INSTALLATION.md#lokale-ki-im-selben-gerät).
 
 ## OCR-/Dokumenten-Werkzeuge (optional, für Dokument-Aufnahme)
+
+Im Docker-Abbild sind sie schon enthalten. Ohne Docker:
 
 ```bash
 # Debian/Ubuntu/Mint:
@@ -438,8 +479,8 @@ Sicherungen ab dieser Version.
 
 **Automatische Sicherung (optional, zunächst aus):** täglich, nur verschlüsselt und nur auf
 ein NAS (`FEE_BACKUP_EXTERN`). Der private Schlüssel bleibt auf einem anderen Gerät. Anleitung,
-Aufbewahrung, Notfall und Grenzen: [docs/SICHERUNG.md](docs/SICHERUNG.md). Docker: Die
-vorbereiteten Zeilen in den Compose-Dateien sind auskommentiert. `gpg` ist im Image enthalten.
+Aufbewahrung, Notfall und Grenzen: [docs/SICHERUNG.md](docs/SICHERUNG.md). Docker:
+`docker/installieren.sh` fragt nach dem Ordner für das Sicherungsziel. `gpg` ist im Image enthalten.
 **⚠️ Ältere Versionen kennen die Automatik nicht. Nach dem Zurückwechseln endet sie ohne
 Warnung.**
 
@@ -482,7 +523,8 @@ offizielle beA-Client benötigt. FEE-Agent übernimmt die Kanzlei-Seite:
 
 - **Postausgang:** Fall → Schriftverkehr → Neuer Entwurf. Liegt als
   JSON+Text in `postausgang/bea-outbox/` des Mandats, bereit für den beA-Client.
-- **Posteingang:** beA-Client legt Nachrichten in `~/bea-inbox/` ab →
+- **Posteingang:** beA-Client legt Nachrichten in `~/bea-inbox/` ab (mit Docker: der Ordner,
+  den `docker/installieren.sh` als beA-Posteingang einträgt) →
   „Posteingang importieren" liest sie als Dokumente ein (inkl. automatischer
   Fristen- und Aktenzeichen-Erkennung).
 
@@ -496,7 +538,10 @@ Dort kann auch ein Rechnungsdatum als ungeprüfter Vorschlag erscheinen. FEE-Age
 Rechnungen.
 
 **Paperless** (nur mit Docker, [Einrichtung](docs/INSTALLATION.md#paperless-einschalten)) bekommt
-auf Wunsch eine Kopie. Das Original bleibt immer in FEE-Agent. Standardmäßig ist die Übergabe
+auf Wunsch eine Kopie. Mitgeliefert ist ein Paperless-ngx mit E-Rechnungs-Plugin. Ein
+[vorhandenes Paperless-ngx auf demselben Gerät](docs/INSTALLATION.md#geführte-einrichtung-auch-für-ein-nas)
+lässt sich stattdessen anbinden, es ist aber nicht Teil der Gesamtsicherung und nur mit dem
+mitgelieferten Abbild getestet. Das Original bleibt immer in FEE-Agent. Standardmäßig ist die Übergabe
 aus. Schaltet ein Admin sie ein, gilt:
 
 - Jedes **neue** Dokument geht mit seinem **ganzen Inhalt** an Paperless, auch E-Mail-Anhänge,
@@ -536,8 +581,9 @@ mit einem Abbruch melden. **Ihre Sicherungen halten Paperless nicht an** (siehe
 
 ## Docker und NAS
 
-[docs/INSTALLATION.md](docs/INSTALLATION.md) beschreibt Installation, Zertifikat, Update und
-Rückweg. **Wer die alten Compose-Dateien nutzt, liest vor dem Update den Abschnitt
+Die schnellste Installation steht oben unter
+[Mit Docker](#mit-docker-empfohlen-auch-auf-einem-nas). [docs/INSTALLATION.md](docs/INSTALLATION.md)
+beschreibt Voraussetzungen, Zertifikat, Update und Rückweg. **Wer die alten Compose-Dateien nutzt, liest vor dem Update den Abschnitt
 [Umstieg](docs/INSTALLATION.md#umstieg-von-den-alten-compose-dateien).** Dabei wird nichts
 gelöscht, und das alte Paperless bleibt auf seiner Version. Ollama ist nicht mehr enthalten,
 dafür eine [lokale KI im selben Gerät](docs/INSTALLATION.md#lokale-ki-im-selben-gerät).

@@ -206,6 +206,9 @@ def test_installieren_traegt_auswahl_ein_und_laesst_vorhandene_daten_am_ort(tmp_
     (tmp_path / "docker").mkdir()
     for name in ("einrichten.sh", "installieren.sh", "lokal.sh"):
         shutil.copy(REPO / "docker" / name, tmp_path / "docker")
+    shutil.copy(REPO / "docker/paperless-verbinden.sh", tmp_path / "docker")
+    (tmp_path / "docker/paperless").mkdir()
+    shutil.copy(REPO / "docker/paperless/zugang.py", tmp_path / "docker/paperless")
     shutil.copy(REPO / ".env.example", tmp_path)
     # Ersatz für docker: schreibt nur mit. Das Volume gibt es erst, wenn die Datei „volume“ da ist.
     (tmp_path / "bin").mkdir()
@@ -225,8 +228,8 @@ def test_installieren_traegt_auswahl_ein_und_laesst_vorhandene_daten_am_ort(tmp_
                      if "=" in z and not z.startswith("#"))
         return r.returncode, werte
 
-    rc, env = lauf("kanzlei.lan", "192.168.1.0/24", "8443", "", "3", "paperless-ngx", "j", "n",
-                   f"{daten}/", str(bea), "", "2")
+    rc, env = lauf("kanzlei.lan", "192.168.1.0/24", "8443", "", "", "3", "paperless-ngx", "j", "n",
+                   f"{daten}/", str(bea), "", "2", "n")
     assert rc == 0
     assert env["FEE_ADRESSE"] == "kanzlei.lan" and env["FEE_HTTPS_PORT"] == "8443"
     assert env["FEE_PAPERLESS_CONTAINER"] == "paperless-ngx" and env["COMPOSE_PROFILES"] == "ki-lokal"
@@ -237,12 +240,12 @@ def test_installieren_traegt_auswahl_ein_und_laesst_vorhandene_daten_am_ort(tmp_
     assert (daten / "paperless-dokumente").is_dir()
     protokoll = (tmp_path / "protokoll").read_text()
     assert "compose build caddy fee-agent" in protokoll and "pull" not in protokoll
-    assert "build paperless" not in protokoll and " up" not in protokoll
+    assert "build paperless" not in protokoll and " up " not in protokoll
 
     # Gibt es das Volume schon, fragt das Skript den Speicherort nicht mehr ab. Eingabetaste
     # übernimmt überall die bisherige Angabe, das Minus entfernt den beA-Ordner.
     (tmp_path / "volume").touch()
-    rc, env = lauf("", "", "", "", "2", "n", "n", "-", "", "1")
+    rc, env = lauf("", "", "", "", "192.168.1.9", "2", "n", "n", "-", "", "1", "j", "anna")
     assert rc == 0 and env["FEE_ORDNER"] == str(daten) and env["FEE_ADRESSE"] == "kanzlei.lan"
     assert env["COMPOSE_PROFILES"] == "paperless" and "FEE_PAPERLESS_CONTAINER" not in env
     assert "FEE_BEA_ORDNER" not in env
@@ -250,11 +253,17 @@ def test_installieren_traegt_auswahl_ein_und_laesst_vorhandene_daten_am_ort(tmp_
     assert "services: {}" in lokal and f"device: {daten}/fee-daten" in lokal
     protokoll = (tmp_path / "protokoll").read_text()
     assert "compose pull caddy fee-agent" in protokoll and "compose build paperless" in protokoll
+    # Mit „Jetzt starten“: erst starten, dann Paperless verbinden, Admin anlegen, CA holen
+    assert env["FEE_LAN_IP"] == "192.168.1.9"
+    start = protokoll.index("compose up -d --wait")
+    assert start < protokoll.index("exec -T -w /usr/src/paperless/src paperless") \
+        < protokoll.index("compose exec fee-agent python -m feeagent.konto anna") \
+        < protokoll.index("compose exec -T caddy cat")
 
     # Ein Pfad mit Sonderzeichen käme ungeschützt in die Compose-Datei
     (tmp_path / "volume").unlink()
-    assert lauf("", "", "", "", "1", "n", "n", "/nas/a: b", "", "", "2")[0] != 0
-    assert lauf("böse adresse", "", "", "", "1", "n", "n", "", "", "", "2")[0] != 0
+    assert lauf("", "", "", "", "", "1", "n", "n", "/nas/a: b", "", "", "2", "n")[0] != 0
+    assert lauf("böse adresse", "", "", "", "", "1", "n", "n", "", "", "", "2", "n")[0] != 0
 
 
 def test_fertige_abbilder_ohne_paperless_und_weiter_selbst_baubar():
