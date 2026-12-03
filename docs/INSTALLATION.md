@@ -64,10 +64,14 @@ die Abbilder. Es startet nichts und darf mehrmals laufen, die bisherigen Angaben
 Vorgaben:
 
 ```bash
-git clone https://github.com/b3nb0x/FEE-Agent.git fee-agent
-cd fee-agent
-docker/installieren.sh
+curl -fsSL https://raw.githubusercontent.com/b3nb0x/FEE-Agent/main/install.sh | sh
 ```
+
+Ohne `curl` geht `wget -qO- … | sh`. Die Zeile lädt alles in den Unterordner `fee-agent` (anderer
+Ordner: `FEE_ZIEL=/pfad` davor setzen) und startet die Fragen. Verlangt Docker `sudo`, dann
+`… | sudo sh`. Noch einmal gestartet, holt sie den neuesten Stand, `.env`, `geheimnisse/` und
+die Daten bleiben. Mit `git clone` wie in Schritt 1 und danach `docker/installieren.sh` geht es
+genauso.
 
 | Frage | Bedeutung |
 |---|---|
