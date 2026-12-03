@@ -17,7 +17,7 @@ Nur Caddy ist im Netzwerk erreichbar. Wie alles zusammenhängt, steht in
 - Linux mit Docker Engine, Docker Compose und `git`. Getestet nur mit Docker 29.10, Compose 5.8
   und amd64. Ältere Versionen kennen den Netzmodus `isolated` vielleicht nicht. Vermutlich bricht dann der
   Start ab. Docker Desktop, Docker ohne root (rootless), SELinux und ARM sind nicht getestet.
-  Das Plugin für E-Rechnungen läuft nur auf amd64.
+  Vorbereitet sind amd64 (x86_64) und arm64 (aarch64). 32-Bit-Geräte gehen nicht.
 - Speicherplatz: rund 1,3 GB, mit Paperless rund 6 GB, dazu deine Dokumente. Das Abbild von
   FEE-Agent ist durch Java und den KoSIT-Validator für E-Rechnungen rund 300 MB größer
   (im Test 1,22 statt 0,91 GB).
@@ -92,7 +92,7 @@ docker/installieren.sh
 - Die Auswahl steht in `.env` (`FEE_ORDNER`, `FEE_BEA_ORDNER`, `FEE_SICHERUNG_ORDNER`,
   `FEE_PAPERLESS_CONTAINER`). Daraus schreibt `docker/lokal.sh` die Datei
   `docker-compose.lokal.yml`. Diese Datei nicht von Hand ändern.
-- **Fertige Abbilder** gibt es nur für amd64 (Intel/AMD), nicht für ARM. `FEE_VERSION` in `.env`
+- **Fertige Abbilder** gibt es für amd64 (Intel/AMD) und arm64 (aarch64). `FEE_VERSION` in `.env`
   legt eine bestimmte Version fest, ohne Angabe gilt die neueste.
 
 ## Zertifikat auf den Geräten einrichten

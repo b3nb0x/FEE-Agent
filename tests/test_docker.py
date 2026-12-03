@@ -264,4 +264,4 @@ def test_fertige_abbilder_ohne_paperless_und_weiter_selbst_baubar():
         assert "image: ghcr.io/b3nb0x/fee-agent" in block and "build:" in block
     assert "image:" not in _block(compose, "  paperless:")  # Lizenzen ungeklärt
     ablauf = (REPO / ".github/workflows/abbilder.yml").read_text(encoding="utf-8")
-    assert "push caddy fee-agent" in ablauf and "paperless" not in ablauf.split("jobs:")[1]
+    assert "platform=linux/amd64,linux/arm64' caddy fee-agent" in ablauf and "paperless" not in ablauf.split("jobs:")[1]

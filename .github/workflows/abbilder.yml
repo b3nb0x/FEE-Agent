@@ -1,7 +1,8 @@
 # Baut die Abbilder von FEE-Agent und Caddy und legt sie bei GitHub ab (ghcr.io), damit ein
 # NAS sie nur laden muss. Läuft bei einer Versionsmarke (v1.2.3) oder von Hand.
 # Paperless mit Plugin gehört nicht dazu (Lizenzen: docker/paperless/README.md).
-# shortcut: nur amd64. Für ein NAS mit ARM käme docker buildx mit linux/arm64 dazu.
+# Für amd64 (Intel/AMD, auch x86_64 genannt) und arm64 (auch aarch64 genannt). 32-Bit-Geräte
+# gehen nicht: Paperless-ngx und die lokale KI gibt es dafür nicht.
 name: Abbilder
 on:
   push:
@@ -18,6 +19,8 @@ jobs:
       FEE_TRUSTED_NETS: unbenutzt
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3  # arm64 auf dem amd64-Rechner von GitHub bauen
+      - uses: docker/setup-buildx-action@v3
       - name: Bauen und ablegen
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -27,6 +30,6 @@ jobs:
           [ "$GITHUB_REF_TYPE" != tag ] || versionen="${GITHUB_REF_NAME#v} latest"
           for FEE_VERSION in $versionen; do
             export FEE_VERSION
-            docker compose build caddy fee-agent
-            docker compose push caddy fee-agent
+            docker buildx bake -f docker-compose.yml --push \
+              --set '*.platform=linux/amd64,linux/arm64' caddy fee-agent
           done

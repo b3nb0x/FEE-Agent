@@ -19,6 +19,7 @@ fertige Abbilder weitergegeben werden dürfen, ist **nicht geklärt**.
 DOCTYPE) Inhalte aus dem Netz und liest lokale Dateien. Passt der Patch nicht genau, weicht das
 Ergebnis ab oder wird eine DOCTYPE-Datei angenommen, bricht der Bau ab (`korrigieren.py`).
 
-**Nur für amd64 (x86_64) geprüft.** Die Prüfsumme von `saxonche` gilt nur für Python 3.14 auf
-amd64. Auf anderen Geräten, z. B. mit ARM, bricht der Bau ab. Java und FOP haben keine feste
+**Nur auf amd64 (x86_64) geprüft.** Die Prüfsummen von `saxonche` gelten für Python 3.14 auf
+amd64 und arm64 (aarch64). Auf arm64 ist der Bau vorbereitet, aber nicht ausprobiert. Auf
+anderen Geräten bricht er ab. Java und FOP haben keine feste
 Version, sie kommen beim Bau aus Debian.
