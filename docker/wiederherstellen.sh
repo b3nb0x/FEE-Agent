@@ -88,6 +88,13 @@ fi
 for name in $(volumes | cut -d: -f2); do
     ! volume_da "$name" || abbruch "Das Volume $name gibt es schon. Es wurde nichts geändert."
 done
+# Liegen die Daten in Ordnern, müssen auch sie leer sein. Sie gehören root wie ein neues
+# Volume: Sonst darf der Hilfscontainer dort nichts anlegen.
+for teil in fee-daten paperless-daten paperless-dokumente; do
+    o=$(ordner "$teil")
+    [ -z "$o" ] || { [ -d "$o" ] && [ ! -L "$o" ] && [ -z "$(ls -A "$o")" ] && [ "$(stat -c %u "$o")" = 0 ]; } \
+        || abbruch "Der Ordner $o muss vorhanden und leer sein und root gehören. Es wurde nichts geändert."
+done
 # Das KI-Modell gehört nicht zur Sicherung und darf schon da sein
 [ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$projekt" | grep -vxF "${projekt}_ki-modelle")" ] \
     || abbruch "Das Projekt $projekt hat schon Volumes. Es wurde nichts geändert."
@@ -120,7 +127,10 @@ set --
 for teil in $teile; do
     name=$(volume "$teil")
     # Die Kennzeichen setzt sonst Compose. Ohne sie warnt es bei jedem Start.
-    docker volume create --label "com.docker.compose.project=$projekt" \
+    o=$(ordner "$teil")
+    # shellcheck disable=SC2086  # o ist ein geprüfter Pfad ohne Leerzeichen (docker/lokal.sh)
+    docker volume create ${o:+--opt type=none --opt o=bind --opt device=$o} \
+        --label "com.docker.compose.project=$projekt" \
         --label "com.docker.compose.volume=$teil" "$name" > /dev/null
     neue_volumes="$neue_volumes $name"
     set -- "$@" --mount "type=volume,src=$name,dst=/ziel/$teil,volume-nocopy"

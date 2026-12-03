@@ -25,6 +25,7 @@ x-intern: &intern
 services:
   caddy:
     <<: *schutz
+    image: ghcr.io/b3nb0x/fee-agent-caddy:${FEE_VERSION:-latest}
     build: docker/caddy
     depends_on: [fee-agent]
     environment:
@@ -44,6 +45,8 @@ services:
 
   fee-agent:
     <<: *schutz
+    # Fertig laden (docker compose pull) oder selbst bauen (docker compose build)
+    image: ghcr.io/b3nb0x/fee-agent:${FEE_VERSION:-latest}
     build: .
     init: true  # räumt beendete LibreOffice-Prozesse auf
     # Ein übergroßes Dokument soll nicht den ganzen Rechner lahmlegen. /tmp zählt zum Speicher.
@@ -62,7 +65,6 @@ services:
       # Lokale KI im selben Gerät (Dienst ki). Feste private Adresse: gilt als lokal.
       FEE_KI_LOKAL_URL: http://${FEE_DOCKER_PRAEFIX:-10.231.77}.34:8080/v1
       FEE_KI_LOKAL_MODELL: ${FEE_KI_MODELL:-Ministral-3-3B-Instruct-2512-Q4_K_M.gguf}
-      # FEE_BACKUP_EXTERN: /sicherung
     tmpfs: ["/tmp:mode=1777,noexec,nosuid,nodev,size=${FEE_TMP_GROESSE:-1g}"]
     volumes:
       - fee-daten:/data
@@ -73,12 +75,8 @@ services:
         target: /geheimnisse
         read_only: true
         bind: {create_host_path: false}
-      # Optional, beA-Posteingang. Der Ordner muss Benutzer 1000 gehören.
-      # - {type: bind, source: ./bea-inbox, target: /bea-inbox, bind: {create_host_path: false}}
-      # Optional, automatische Sicherungen: erst docs/SICHERUNG.md lesen, NAS am Host
-      # einhängen (schreibbar für Benutzer 1000), dann diese Zeile und FEE_BACKUP_EXTERN
-      # oben einkommentieren.
-      # - {type: bind, source: /mnt/fee-sicherung, target: /sicherung, bind: {create_host_path: false}}
+      # beA-Posteingang, Ziel für automatische Sicherungen und Ordner statt Docker-Volumes:
+      # docker/installieren.sh schreibt sie nach docker-compose.lokal.yml
     networks:
       front:
         ipv4_address: ${FEE_DOCKER_PRAEFIX:-10.231.77}.19

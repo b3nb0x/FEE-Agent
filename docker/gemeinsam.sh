@@ -41,6 +41,11 @@ volumes() {
         v && /^    name:/ {print k $2}'
 }
 volume() { volumes | sed -n "s/^$1://p"; }
+# Ordner eines Volumes, wenn es laut docker/installieren.sh in einem Ordner liegt, sonst leer
+ordner() {
+    printf '%s\n' "$konfig" | awk -v t="$1:" '/^[^ ]/ {v = $1 == "volumes:"} v && /^  [^ ]/ {k = $1}
+        v && k == t && $1 == "device:" {print $2}'
+}
 volume_da() { docker volume inspect "$1" > /dev/null 2>&1; }
 
 # Im Hintergrund starten und warten. Sonst reagiert die Shell erst nach dem Ende des

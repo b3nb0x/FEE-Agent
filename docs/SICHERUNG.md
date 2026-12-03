@@ -98,9 +98,9 @@ systemctl --user restart DIENST
 
 Ohne Dienst: `FEE_BACKUP_EXTERN=/mnt/fee-sicherung ./run.sh`.
 
-**Docker:** In `docker-compose.yml` die vorbereiteten Zeilen (Bind-Mount und `FEE_BACKUP_EXTERN`)
-einkommentieren und `source` anpassen. `create_host_path: false` verhindert, dass Docker einen
-fehlenden Ordner anlegt. Hänge das NAS **vor** dem Container ein und erstelle den Container
+**Docker:** `docker/installieren.sh` starten und den Ordner beim Sicherungsziel angeben, z. B.
+`/mnt/fee-sicherung`. Alle anderen Fragen mit der Eingabetaste bestätigen.
+Einen fehlenden Ordner legt Docker nicht an, der Start bricht dann ab. Hänge das NAS **vor** dem Container ein und erstelle den Container
 nach jedem neuen Einhängen mit `docker compose up -d --force-recreate fee-agent` neu. Sonst
 sieht er das NAS vielleicht nicht. Im Container läuft FEE-Agent als Benutzer 1000: Er muss auf
 dem Ziel schreiben dürfen (beim Einhängen einstellen, nicht mit `chmod 777`). **Paperless, `.env`

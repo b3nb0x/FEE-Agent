@@ -1,0 +1,32 @@
+# Baut die Abbilder von FEE-Agent und Caddy und legt sie bei GitHub ab (ghcr.io), damit ein
+# NAS sie nur laden muss. Läuft bei einer Versionsmarke (v1.2.3) oder von Hand.
+# Paperless mit Plugin gehört nicht dazu (Lizenzen: docker/paperless/README.md).
+# shortcut: nur amd64. Für ein NAS mit ARM käme docker buildx mit linux/arm64 dazu.
+name: Abbilder
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  abbilder:
+    runs-on: ubuntu-latest
+    env:
+      FEE_ADRESSE: unbenutzt
+      FEE_TRUSTED_NETS: unbenutzt
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bauen und ablegen
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf %s "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          versionen=latest
+          [ "$GITHUB_REF_TYPE" != tag ] || versionen="${GITHUB_REF_NAME#v} latest"
+          for FEE_VERSION in $versionen; do
+            export FEE_VERSION
+            docker compose build caddy fee-agent
+            docker compose push caddy fee-agent
+          done

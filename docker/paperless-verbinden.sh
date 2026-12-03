@@ -21,9 +21,25 @@ neu=$(mktemp "$ordner/.paperless.XXXXXX")
 trap 'rm -f "$neu"' EXIT
 trap 'exit 1' HUP INT TERM
 
+# Vorhandenes Paperless (docker/installieren.sh): Es kommt zusätzlich ins abgeschottete Netz
+# „archiv“ und heißt dort „paperless“. FEE-Agent selbst bekommt dadurch kein weiteres Netz.
+# Nach dem Neuanlegen jenes Containers dieses Skript noch einmal starten.
+wert() { sed -n "s/^$1=//p" .env 2> /dev/null | tail -n 1; }
+fremd=$(wert FEE_PAPERLESS_CONTAINER)
+if [ -n "$fremd" ]; then
+    netz=$(wert COMPOSE_PROJECT_NAME)
+    netz=${netz:-fee-kanzlei}_archiv
+    docker network inspect "$netz" > /dev/null 2>&1 || abbruch "FEE-Agent läuft noch nicht. Zuerst: docker compose up -d --wait"
+    docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' "$netz" | grep -qxF -- "$fremd" \
+        || docker network connect --alias paperless "$netz" "$fremd" \
+        || abbruch "Der Container $fremd ließ sich nicht verbinden. Stimmt der Name (docker ps)?"
+    paperless() { docker exec -i "$@" "$fremd" /command/with-contenv python3 -; }
+else
+    paperless() { docker compose exec -T "$@" paperless /command/with-contenv python3 -; }
+fi
+
 # with-contenv: erst damit kennt Django die Einstellungen aus den Geheimnissen
-docker compose exec -T -w /usr/src/paperless/src paperless \
-    /command/with-contenv python3 - < docker/paperless/zugang.py > "$neu" \
+paperless -w /usr/src/paperless/src < docker/paperless/zugang.py > "$neu" \
     || abbruch "Paperless ließ sich nicht einrichten (siehe oben). Läuft es? Prüfen: docker compose ps"
 kennung() { sed -n 's/^{"kennung": "\([0-9a-f]\{16\}\)", .*"token": "[0-9a-f]\{40\}"}$/\1/p' "$1"; }
 wert=$(kennung "$neu")

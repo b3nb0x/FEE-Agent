@@ -57,6 +57,44 @@ Nur Caddy ist im Netzwerk erreichbar. Wie alles zusammenhängt, steht in
    ```
 5. Erst das Zertifikat einrichten, dann die Adressen prüfen. **Vorher auf keinem Gerät anmelden.**
 
+### Geführte Einrichtung, auch für ein NAS
+
+Statt der Schritte 1 bis 3 fragt ein Skript alles ab, trägt es in `.env` ein und lädt oder baut
+die Abbilder. Es startet nichts und darf mehrmals laufen, die bisherigen Angaben sind dann die
+Vorgaben:
+
+```bash
+git clone https://github.com/b3nb0x/FEE-Agent.git fee-agent
+cd fee-agent
+docker/installieren.sh
+```
+
+| Frage | Bedeutung |
+|---|---|
+| Adresse, Netze, Ports | wie Schritt 2. Nach außen hat nur Caddy einen Zugang, alle anderen Dienste liegen in eigenen, abgeschotteten Docker-Netzen. |
+| Paperless-ngx | ohne, mitgeliefert (mit E-Rechnungs-Plugin) oder ein **vorhandener Container auf demselben Gerät** |
+| Lokale KI, Verbindungen nach außen | siehe die Abschnitte zur KI weiter unten |
+| Speicherort | Docker-Volumes oder ein Ordner, z. B. `/volume1/docker/fee`. Darin entstehen `fee-daten`, `paperless-daten` und `paperless-dokumente`. |
+| beA-Posteingang, Sicherungsziel | vorhandene Ordner, sie müssen Benutzer 1000 gehören. Zum Sicherungsziel erst `docs/SICHERUNG.md` lesen. |
+| Abbilder | fertig von GitHub laden oder auf dem Gerät bauen. Paperless mit Plugin wird immer auf dem Gerät gebaut. |
+
+- **Speicherort später ändern geht nicht** von Hand: nur über Gesamtsicherung und
+  Wiederherstellung. Das Skript fragt deshalb nicht mehr danach, sobald es Daten gibt. Die
+  Ordner sind weiter Docker-Volumes mit denselben Namen, deshalb gelten `docker/sichern.sh` und
+  `docker/wiederherstellen.sh` unverändert. Vor einer Wiederherstellung müssen die Ordner leer
+  sein und root gehören.
+- **Vorhandenes Paperless:** Nach dem Start verbindet `docker/paperless-verbinden.sh` den
+  genannten Container zusätzlich mit dem abgeschotteten Netz von FEE-Agent und legt dort den
+  eingeschränkten Nutzer `fee-agent` und das Feld „FEE-ID“ an. Steht in jenem Paperless
+  `PAPERLESS_ALLOWED_HOSTS`, muss `paperless` dabei sein. Wird der Container neu angelegt, das
+  Skript noch einmal starten. Dieses Paperless hat kein E-Rechnungs-Plugin von FEE-Agent und
+  ist **nicht Teil der Gesamtsicherung**. Getestet ist nur das mitgelieferte Abbild.
+- Die Auswahl steht in `.env` (`FEE_ORDNER`, `FEE_BEA_ORDNER`, `FEE_SICHERUNG_ORDNER`,
+  `FEE_PAPERLESS_CONTAINER`). Daraus schreibt `docker/lokal.sh` die Datei
+  `docker-compose.lokal.yml`. Diese Datei nicht von Hand ändern.
+- **Fertige Abbilder** gibt es nur für amd64 (Intel/AMD), nicht für ARM. `FEE_VERSION` in `.env`
+  legt eine bestimmte Version fest, ohne Angabe gilt die neueste.
+
 ## Zertifikat auf den Geräten einrichten
 
 Caddy erstellt eine eigene Zertifizierungsstelle (CA). Auf dem Server:
@@ -323,8 +361,8 @@ anderen Hilfe holen. Laufende Container laufen weiter.
    Dokumente mit der alten Installation.
 
 - **Adresse:** Statt `http://…:8765` gilt jetzt `https://<FEE_ADRESSE>`.
-- **beA-Ordner und NAS** sind zunächst nicht eingebunden. Die vorbereiteten Zeilen stehen in
-  `docker-compose.yml`. FEE-Agent läuft nicht mehr als root: Die Ordner müssen für Benutzer
+- **beA-Ordner und NAS** sind zunächst nicht eingebunden. `docker/installieren.sh` fragt
+  nach beiden Ordnern. FEE-Agent läuft nicht mehr als root: Die Ordner müssen für Benutzer
   1000 les- und schreibbar sein, ohne `chmod 777`. Beim NAS stellst du das beim Einhängen ein.
 - **Ollama** wird nicht übernommen. Trage deinen KI-Rechner neu ein (siehe oben).
 - **Paperless 2.14.7 wird nicht aktualisiert.** Das neue Paperless 3 hat eigene, leere Volumes

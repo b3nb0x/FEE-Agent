@@ -16,3 +16,4 @@ geheimnisse/
 /fee-ca.crt
 /.gesamtsicherung/
 /.env.aus-sicherung
+/docker-compose.lokal.yml

@@ -199,3 +199,69 @@ def test_hsts_nur_im_https_block():
     caddy = (REPO / "docker/caddy/Caddyfile").read_text(encoding="utf-8")
     kopf = 'header Strict-Transport-Security "max-age=86400"'
     assert caddy.count(kopf) == 1 and caddy.index(kopf) > caddy.index("https://{$FEE_ADRESSE} {")
+
+
+@pytest.mark.skipif(os.getuid() != 1000, reason="einrichten.sh verlangt Benutzer 1000 oder root")
+def test_installieren_traegt_auswahl_ein_und_laesst_vorhandene_daten_am_ort(tmp_path):
+    (tmp_path / "docker").mkdir()
+    for name in ("einrichten.sh", "installieren.sh", "lokal.sh"):
+        shutil.copy(REPO / "docker" / name, tmp_path / "docker")
+    shutil.copy(REPO / ".env.example", tmp_path)
+    # Ersatz für docker: schreibt nur mit. Das Volume gibt es erst, wenn die Datei „volume“ da ist.
+    (tmp_path / "bin").mkdir()
+    ersatz = tmp_path / "bin/docker"
+    ersatz.write_text('#!/bin/sh\necho "$*" >> "$PROTOKOLL"\n'
+                      '[ "$1 $2" != "volume inspect" ] || [ -e volume ]\n')
+    ersatz.chmod(0o755)
+    daten, bea = tmp_path / "nas/fee", tmp_path / "bea"
+    bea.mkdir()
+
+    def lauf(*antworten):
+        r = subprocess.run(["sh", "docker/installieren.sh"], cwd=tmp_path, text=True,
+                           input="\n".join(antworten) + "\n", capture_output=True,
+                           env={"PATH": f"{tmp_path}/bin:{os.environ['PATH']}",
+                                "PROTOKOLL": str(tmp_path / "protokoll")})
+        werte = dict(z.split("=", 1) for z in (tmp_path / ".env").read_text().splitlines()
+                     if "=" in z and not z.startswith("#"))
+        return r.returncode, werte
+
+    rc, env = lauf("kanzlei.lan", "192.168.1.0/24", "8443", "", "3", "paperless-ngx", "j", "n",
+                   f"{daten}/", str(bea), "", "2")
+    assert rc == 0
+    assert env["FEE_ADRESSE"] == "kanzlei.lan" and env["FEE_HTTPS_PORT"] == "8443"
+    assert env["FEE_PAPERLESS_CONTAINER"] == "paperless-ngx" and env["COMPOSE_PROFILES"] == "ki-lokal"
+    assert env["COMPOSE_FILE"] == "docker-compose.yml:docker-compose.lokal.yml"
+    lokal = (tmp_path / "docker-compose.lokal.yml").read_text()
+    assert f"fee-daten: {{driver_opts: {{type: none, o: bind, device: {daten}/fee-daten}}}}" in lokal
+    assert f"source: {bea}, target: /bea-inbox" in lokal and "FEE_BACKUP_EXTERN" not in lokal
+    assert (daten / "paperless-dokumente").is_dir()
+    protokoll = (tmp_path / "protokoll").read_text()
+    assert "compose build caddy fee-agent" in protokoll and "pull" not in protokoll
+    assert "build paperless" not in protokoll and " up" not in protokoll
+
+    # Gibt es das Volume schon, fragt das Skript den Speicherort nicht mehr ab. Eingabetaste
+    # übernimmt überall die bisherige Angabe, das Minus entfernt den beA-Ordner.
+    (tmp_path / "volume").touch()
+    rc, env = lauf("", "", "", "", "2", "n", "n", "-", "", "1")
+    assert rc == 0 and env["FEE_ORDNER"] == str(daten) and env["FEE_ADRESSE"] == "kanzlei.lan"
+    assert env["COMPOSE_PROFILES"] == "paperless" and "FEE_PAPERLESS_CONTAINER" not in env
+    assert "FEE_BEA_ORDNER" not in env
+    lokal = (tmp_path / "docker-compose.lokal.yml").read_text()
+    assert "services: {}" in lokal and f"device: {daten}/fee-daten" in lokal
+    protokoll = (tmp_path / "protokoll").read_text()
+    assert "compose pull caddy fee-agent" in protokoll and "compose build paperless" in protokoll
+
+    # Ein Pfad mit Sonderzeichen käme ungeschützt in die Compose-Datei
+    (tmp_path / "volume").unlink()
+    assert lauf("", "", "", "", "1", "n", "n", "/nas/a: b", "", "", "2")[0] != 0
+    assert lauf("böse adresse", "", "", "", "1", "n", "n", "", "", "", "2")[0] != 0
+
+
+def test_fertige_abbilder_ohne_paperless_und_weiter_selbst_baubar():
+    compose = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
+    for dienst in ("caddy", "fee-agent"):
+        block = _block(compose, f"  {dienst}:")
+        assert "image: ghcr.io/b3nb0x/fee-agent" in block and "build:" in block
+    assert "image:" not in _block(compose, "  paperless:")  # Lizenzen ungeklärt
+    ablauf = (REPO / ".github/workflows/abbilder.yml").read_text(encoding="utf-8")
+    assert "push caddy fee-agent" in ablauf and "paperless" not in ablauf.split("jobs:")[1]

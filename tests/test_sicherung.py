@@ -1264,10 +1264,11 @@ def test_docker_bindet_nas_nur_auf_wunsch_ein():
     # Nur gelesen: der Zeitpunkt der letzten Gesamtsicherung für die Statusseite
     zeilen.remove("      FEE_GESAMTSICHERUNG: /geheimnisse/gesamtsicherung.json")
     betroffen = [z for z in zeilen if "FEE_BACKUP_EXTERN" in z or "sicherung" in z.lower()]
-    assert sum("FEE_BACKUP_EXTERN: /sicherung" in z for z in betroffen) == 1
     assert all(z.strip().startswith("#") for z in betroffen)
-    assert any("source: /mnt/fee-sicherung" in z and "create_host_path: false" in z
-               for z in betroffen)
+    # Erst docker/lokal.sh bindet das Ziel ein, und nur mit FEE_SICHERUNG_ORDNER in .env
+    lokal = (REPO / "docker/lokal.sh").read_text(encoding="utf-8")
+    assert '[ -z "$sicherung" ] || echo "    environment: {FEE_BACKUP_EXTERN: /sicherung}"' in lokal
+    assert "create_host_path: false" in lokal
     assert "gnupg" in (REPO / "Dockerfile").read_text(encoding="utf-8")
 
 
