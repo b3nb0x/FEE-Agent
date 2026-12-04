@@ -1,0 +1,39 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke fürs Melden! Sicherheitslücken bitte **nicht** hier, sondern privat an den Maintainer melden.
+  - type: input
+    id: version
+    attributes:
+      label: Version / Commit
+      placeholder: z. B. 1.2.0 oder Commit-Hash
+  - type: input
+    id: env
+    attributes:
+      label: Umgebung
+      placeholder: z. B. Raspberry Pi OS 12, Ubuntu 24.04, Docker, Browser
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert, und was hättest du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: So lässt es sich nachstellen
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log-Ausgabe und Konfiguration
+      description: Passwörter und Tokens vorher entfernen!
+      render: shell
