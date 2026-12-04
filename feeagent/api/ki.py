@@ -144,9 +144,10 @@ def analyse_abbrechen(slug: str, aid: ID, request: Request):
 
 
 @router.get("/api/mandates/{slug}/graph")
-def mandate_graph(slug: str):
+def mandate_graph(slug: str, request: Request):
     p = fall_ordner(slug)
-    return fee_graph.save(p)
+    db.audit(nutzer(request), "zusammenhaenge-abruf", slug, "")  # enthält Textauszüge wie ein Dokumentabruf
+    return fee_graph.save(p, [k["name"] for k in db.kontakte(slug)])
 
 
 @router.get("/api/mandates/{slug}/memory")

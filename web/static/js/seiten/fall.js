@@ -9,12 +9,15 @@ import ki from './fall/ki.js';
 import protokoll from './fall/protokoll.js';
 import schriftverkehr from './fall/schriftverkehr.js';
 import uebersicht from './fall/uebersicht.js';
+import zusammenhaenge from './fall/zusammenhaenge.js';
 
 // Adresse → [Reiter, Seite, nur Admin, Symbol, wozu der Bereich da ist]
 const BEREICHE = {
   uebersicht: ['Übersicht', uebersicht, false, '📋', 'Akte, Kontakte und Notizen zu diesem Fall.'],
   dokumente: ['Dateien', dokumente, false, '📂', 'Alle Schreiben, Scans und E-Mails dieses Falls, nach Ordnern sortiert.'],
   fristen: ['Fristen', fristen, false, '⏰', 'Fristen und Termine dieses Falls. Erkannte Fristen bitte immer mit dem Original vergleichen.'],
+  zusammenhaenge: ['Zusammenhänge', zusammenhaenge, false, '🕸️', 'Was die Dokumente dieses Falls verbindet: '
+    + 'gemeinsame Normen, Daten, Beträge, Aktenzeichen und Beteiligte. Automatisch erkannt, bitte am Original prüfen.'],
   ki: ['KI-Analyse', ki, false, '🤖', 'Die KI fasst den Fall zusammen und beantwortet Fragen. Ergebnisse sind Vorschläge.'],
   schriftverkehr: ['Schriftverkehr', schriftverkehr, false, '✉️', 'Nachrichten über das beA und Diktate.'],
   einwilligungen: ['Einwilligungen', einwilligungen, false, '✍️', 'Unterschriften des Mandanten, z. B. Einwilligungen und Empfangsbestätigungen.'],
